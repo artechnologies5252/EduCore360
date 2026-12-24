@@ -65,10 +65,37 @@ To add this starter to an existing repository, extract the ZIP and copy its cont
 
 Never commit `.env.local`, passwords, access tokens, private keys, or service-role credentials. The `.env.example` file contains placeholders only.
 
-## Student management module
+## Student management module — implementation update
 
-The Students workspace is connected to the existing `public.students` table. It scopes reads and writes to the signed-in user's `user_profiles.school_id` and supports student registration, directory search, status filtering, editing, and status updates. It uses the existing browser Supabase client and the project's anon key; no service-role key is used.
+The student module now includes:
 
-The module expects the confirmed `students` columns: `id`, `school_id`, `admission_number`, `first_name`, `last_name`, `middle_name`, `gender`, `date_of_birth`, `email`, `phone`, `address`, `admission_date`, `photo_url`, `status`, `created_at`, `updated_at`, and `user_id`. Student IDs and default timestamps/status are left to the database.
+- School-scoped student directory, search and status filtering.
+- Student registration and editing, with database-compatible lowercase gender values (`male`, `female`, `other`).
+- All database-supported student statuses: `active`, `inactive`, `graduated`, `transferred`, and `withdrawn`.
+- Dedicated student profile pages at `/dashboard/students/[id]`.
+- Academic-session enrolment with optional term and class arm selection.
+- Guardian registration or selection, followed by a student–guardian link with relationship, primary-guardian and notification settings.
 
-Before testing, confirm that the authenticated user's `user_profiles.school_id` is populated and that Supabase Row Level Security policies allow the appropriate school-scoped `SELECT`, `INSERT`, and `UPDATE` operations on `public.students`. The application filters by `school_id`; database RLS remains the authoritative security boundary. No student deletion workflow is provided.
+The implementation follows the supplied database constraints: admission numbers are unique per school; each student may have one enrolment per academic session; and a guardian may be linked only once to a given student. The UI checks these cases for clearer feedback, while PostgreSQL constraints remain authoritative.
+
+No database tables, columns, constraints, foreign keys, or RLS policies are changed by this implementation. Queries and writes include the current school ID, and Supabase RLS remains the security boundary. The UI exposes management actions only to accounts whose loaded role names are `super_admin`, `school_admin`, or `principal`; the database policies must still authorize each operation.
+
+### Student module files changed
+
+- `src/components/students/students-workspace.tsx` — directory, registration, editing and status management.
+- `src/components/students/student-profile-workspace.tsx` — profile, enrolments and guardian linking.
+- `src/app/dashboard/students/page.tsx` — directory route and role-aware management controls.
+- `src/app/dashboard/students/[id]/page.tsx` — individual profile route.
+
+### Recommended verification before production
+
+1. Sign in as a school administrator and register a test student.
+2. Confirm that gender is stored in lowercase and that each of the five student statuses is accepted.
+3. Try reusing an admission number in the same school (it should be rejected), then in a different school (the database constraint permits it).
+4. Enrol the test student in a session and confirm a second enrolment in that same session is rejected.
+5. Link an existing guardian, then try linking that same guardian again (the duplicate link should be rejected).
+6. Create and link a new guardian.
+7. Sign in with a read-only role and confirm the directory/profile can be viewed while management controls are hidden; verify RLS denies unauthorized writes.
+8. Test with separate school accounts to confirm tenant isolation.
+
+This source archive was syntax-checked for the updated TypeScript/TSX files. A full Next.js build was not completed in this environment because project dependencies could not be installed here. Run `npm install` and `npm run build` in your development environment before deployment.
