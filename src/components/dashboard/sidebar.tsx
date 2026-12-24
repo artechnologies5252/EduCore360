@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -34,7 +33,7 @@ const platformNavigation = [
     label: "Schools",
     href: "/dashboard/schools",
     icon: Building2,
-    available: false,
+    available: true,
   },
   {
     label: "School Administrators",
