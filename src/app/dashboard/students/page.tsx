@@ -1,5 +1,7 @@
-import ModulePage from "@/components/dashboard/module-page";
+import StudentsWorkspace from "@/components/students/students-workspace";
+import { getUserContext } from "@/lib/auth/get-user-context";
 
-export default function Page() {
-  return <ModulePage title="Students" description="Student records, enrolment, class placement and student lifecycle management." capabilities={["Student directory and profiles", "Admissions and enrolment", "Class and arm placement", "Student status and history"]} />;
+export default async function Page() {
+  const context = await getUserContext();
+  return <StudentsWorkspace schoolId={context?.schoolId ?? null} />;
 }

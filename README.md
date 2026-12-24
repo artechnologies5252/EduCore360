@@ -64,3 +64,11 @@ To add this starter to an existing repository, extract the ZIP and copy its cont
 ## Security
 
 Never commit `.env.local`, passwords, access tokens, private keys, or service-role credentials. The `.env.example` file contains placeholders only.
+
+## Student management module
+
+The Students workspace is connected to the existing `public.students` table. It scopes reads and writes to the signed-in user's `user_profiles.school_id` and supports student registration, directory search, status filtering, editing, and status updates. It uses the existing browser Supabase client and the project's anon key; no service-role key is used.
+
+The module expects the confirmed `students` columns: `id`, `school_id`, `admission_number`, `first_name`, `last_name`, `middle_name`, `gender`, `date_of_birth`, `email`, `phone`, `address`, `admission_date`, `photo_url`, `status`, `created_at`, `updated_at`, and `user_id`. Student IDs and default timestamps/status are left to the database.
+
+Before testing, confirm that the authenticated user's `user_profiles.school_id` is populated and that Supabase Row Level Security policies allow the appropriate school-scoped `SELECT`, `INSERT`, and `UPDATE` operations on `public.students`. The application filters by `school_id`; database RLS remains the authoritative security boundary. No student deletion workflow is provided.
