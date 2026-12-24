@@ -1,4 +1,3 @@
-
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,15 +12,18 @@ export default async function SchoolsPage() {
 
   if (!user) redirect("/login");
 
-  // Verify platform administrator privileges.
   const { data: isSuperAdmin, error: roleError } =
     await supabase.rpc("is_super_admin");
 
-  if (roleError || isSuperAdmin !== true) {
+  if (roleError) {
+    console.error("SUPER ADMIN CHECK FAILED:", roleError);
+    throw new Error("Unable to verify administrator permissions.");
+  }
+
+  if (isSuperAdmin !== true) {
     redirect("/dashboard");
   }
 
-  // Load schools after authorization.
   const admin = createAdminClient();
 
   const { data: schools, error } = await admin
@@ -32,10 +34,15 @@ export default async function SchoolsPage() {
     .order("created_at", { ascending: false });
 
   if (error) {
+    console.error("SCHOOLS DATABASE QUERY FAILED:", {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+    });
+
     throw new Error("Unable to load registered schools.");
   }
 
-  return (
-    <SchoolsClient schools={schools || []} />
-  );
+  return <SchoolsClient schools={schools || []} />;
 }
