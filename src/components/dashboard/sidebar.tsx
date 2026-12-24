@@ -37,9 +37,9 @@ const platformNavigation = [
   },
   {
     label: "School Administrators",
-    href: "/dashboard/school-admins",
+    href: "/dashboard/school-administrators",
     icon: Users,
-    available: false,
+    available: true,
   },
   {
     label: "Users & Roles",
@@ -205,7 +205,11 @@ export default function Sidebar() {
           </p>
         ) : isSuperAdmin ? (
           platformNavigation.map((item) => {
-            const active = pathname === item.href;
+            const active =
+              pathname === item.href ||
+              (item.href !== "/dashboard" &&
+                pathname.startsWith(item.href + "/"));
+
             const Icon = item.icon;
 
             if (!item.available) {
