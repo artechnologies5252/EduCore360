@@ -1,4 +1,3 @@
-
 "use server";
 
 import { revalidatePath } from "next/cache";
@@ -10,7 +9,13 @@ export type AdministratorResult = {
   message: string;
 };
 
-async function verifySuperAdmin() {
+export type AdministratorStatus = "active" | "inactive" | "suspended";
+
+async function verifySuperAdmin(): Promise<{
+  authorized: boolean;
+  message: string;
+  userId?: string;
+}> {
   const supabase = await createClient();
 
   const {
@@ -38,6 +43,7 @@ async function verifySuperAdmin() {
   return {
     authorized: true,
     message: "",
+    userId: user.id,
   };
 }
 
@@ -101,7 +107,6 @@ export async function createSchoolAdministrator(
 
     const admin = createAdminClient();
 
-    // Confirm that the selected school exists and is active.
     const { data: school, error: schoolError } = await admin
       .from("schools")
       .select("id, name, status")
@@ -115,7 +120,6 @@ export async function createSchoolAdministrator(
       };
     }
 
-    // Retrieve the existing school_admin role.
     const { data: role, error: roleError } = await admin
       .from("roles")
       .select("id")
@@ -129,7 +133,6 @@ export async function createSchoolAdministrator(
       };
     }
 
-    // Create the authenticated account.
     const { data: authData, error: authCreateError } =
       await admin.auth.admin.createUser({
         email,
@@ -144,13 +147,13 @@ export async function createSchoolAdministrator(
     if (authCreateError || !authData.user) {
       return {
         success: false,
-        message: "Account creation failed. Check whether this email is already registered.",
+        message:
+          "Account creation failed. Check whether this email is already registered.",
       };
     }
 
     const authUserId = authData.user.id;
 
-    // Create the user profile with the selected school.
     const { data: profile, error: profileError } = await admin
       .from("user_profiles")
       .insert({
@@ -166,9 +169,12 @@ export async function createSchoolAdministrator(
       .single();
 
     if (profileError || !profile) {
-      // Delete the Auth account. Its foreign-key cascade
-      // also cleans up any associated profile or role records.
-      await admin.auth.admin.deleteUser(authUserId);
+      const { error: cleanupError } =
+        await admin.auth.admin.deleteUser(authUserId);
+
+      if (cleanupError) {
+        console.error("AUTH ACCOUNT CLEANUP FAILED:", cleanupError);
+      }
 
       console.error("ADMINISTRATOR PROFILE CREATION FAILED:", profileError);
 
@@ -178,7 +184,6 @@ export async function createSchoolAdministrator(
       };
     }
 
-    // Assign the school_admin role to the new profile.
     const { error: assignmentError } = await admin
       .from("user_roles")
       .insert({
@@ -188,14 +193,19 @@ export async function createSchoolAdministrator(
       });
 
     if (assignmentError) {
-      // Removing the Auth user cascades to its profile and role records.
-      await admin.auth.admin.deleteUser(authUserId);
+      const { error: cleanupError } =
+        await admin.auth.admin.deleteUser(authUserId);
+
+      if (cleanupError) {
+        console.error("AUTH ACCOUNT CLEANUP FAILED:", cleanupError);
+      }
 
       console.error("ADMINISTRATOR ROLE ASSIGNMENT FAILED:", assignmentError);
 
       return {
         success: false,
-        message: "The administrator role could not be assigned. No account was retained.",
+        message:
+          "The administrator role could not be assigned. Please check the database configuration.",
       };
     }
 
@@ -216,3 +226,153 @@ export async function createSchoolAdministrator(
   }
 }
 
+export async function updateSchoolAdministratorStatus(
+  profileId: string,
+  newStatus: AdministratorStatus
+): Promise<AdministratorResult> {
+  try {
+    const authorization = await verifySuperAdmin();
+
+    if (!authorization.authorized || !authorization.userId) {
+      return {
+        success: false,
+        message: authorization.message,
+      };
+    }
+
+    if (!profileId || profileId.length > 100) {
+      return {
+        success: false,
+        message: "Invalid administrator account.",
+      };
+    }
+
+    if (!["active", "inactive", "suspended"].includes(newStatus)) {
+      return {
+        success: false,
+        message: "Invalid administrator status.",
+      };
+    }
+
+    const admin = createAdminClient();
+
+    const { data: role, error: roleError } = await admin
+      .from("roles")
+      .select("id")
+      .eq("name", "school_admin")
+      .maybeSingle();
+
+    if (roleError || !role) {
+      return {
+        success: false,
+        message: "The School Administrator role could not be found.",
+      };
+    }
+
+    const { data: profile, error: profileError } = await admin
+      .from("user_profiles")
+      .select("id, auth_user_id, first_name, last_name, status")
+      .eq("id", profileId)
+      .maybeSingle();
+
+    if (profileError || !profile) {
+      return {
+        success: false,
+        message: "Administrator account could not be found.",
+      };
+    }
+
+    if (profile.auth_user_id === authorization.userId) {
+      return {
+        success: false,
+        message: "You cannot change your own account status.",
+      };
+    }
+
+    const { data: assignment, error: assignmentError } = await admin
+      .from("user_roles")
+      .select("id")
+      .eq("user_id", profile.id)
+      .eq("role_id", role.id)
+      .maybeSingle();
+
+    if (assignmentError || !assignment) {
+      return {
+        success: false,
+        message: "This account is not assigned the School Administrator role.",
+      };
+    }
+
+    if (profile.status === newStatus) {
+      return {
+        success: true,
+        message: "The administrator already has this status.",
+      };
+    }
+
+    // Block sign-in for inactive and suspended accounts.
+    // Reactivation removes the Auth ban.
+    const banDuration =
+      newStatus === "active" ? "none" : "876000h";
+
+    const { error: authUpdateError } =
+      await admin.auth.admin.updateUserById(profile.auth_user_id, {
+        ban_duration: banDuration,
+      });
+
+    if (authUpdateError) {
+      console.error("ADMINISTRATOR AUTH STATUS UPDATE FAILED:", authUpdateError);
+
+      return {
+        success: false,
+        message: "The administrator's authentication status could not be updated.",
+      };
+    }
+
+    // Update the administrator profile status.
+    const { error: statusError } = await admin
+      .from("user_profiles")
+      .update({
+        status: newStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", profile.id);
+
+    if (statusError) {
+      console.error("ADMINISTRATOR PROFILE STATUS UPDATE FAILED:", statusError);
+
+      // Attempt to restore the previous authentication state.
+      const previousBanDuration =
+        profile.status === "active" ? "none" : "876000h";
+
+      const { error: rollbackError } =
+        await admin.auth.admin.updateUserById(profile.auth_user_id, {
+          ban_duration: previousBanDuration,
+        });
+
+      if (rollbackError) {
+        console.error("ADMINISTRATOR AUTH ROLLBACK FAILED:", rollbackError);
+      }
+
+      return {
+        success: false,
+        message: "The administrator status could not be saved.",
+      };
+    }
+
+    revalidatePath("/dashboard/school-administrators");
+    revalidatePath("/dashboard");
+
+    return {
+      success: true,
+      message: `${profile.first_name} ${profile.last_name} is now ${newStatus}.`,
+    };
+  } catch (error) {
+    console.error("ADMINISTRATOR STATUS UPDATE ERROR:", error);
+
+    return {
+      success: false,
+      message: "An unexpected error occurred. Please try again.",
+    };
+  }
+}
