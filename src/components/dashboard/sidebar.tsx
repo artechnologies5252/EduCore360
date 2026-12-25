@@ -43,9 +43,9 @@ const platformNavigation = [
   },
   {
     label: "Users & Roles",
-    href: "/dashboard/users",
+    href: "/dashboard/users-roles",
     icon: ShieldCheck,
-    available: false,
+    available: true,
   },
   {
     label: "Subscription Plans",
