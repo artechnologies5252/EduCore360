@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState } from "react";
@@ -14,9 +15,17 @@ import {
   Plus,
   Loader2,
   Trash2,
+  UserCheck,
+  UserX,
+  Ban,
 } from "lucide-react";
 import type { UserRecord, UserRoleRecord } from "./page";
-import { assignUserRole, removeUserRole } from "./actions";
+import {
+  assignUserRole,
+  removeUserRole,
+  updateUserAccountStatus,
+  type AccountStatus,
+} from "./actions";
 
 type Props = {
   users: UserRecord[];
@@ -41,6 +50,10 @@ export default function UsersRolesClient({
 
   const [roleMessage, setRoleMessage] = useState("");
   const [roleMessageSuccess, setRoleMessageSuccess] = useState(false);
+
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [statusMessageSuccess, setStatusMessageSuccess] = useState(false);
 
   const filteredUsers = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -94,6 +107,9 @@ export default function UsersRolesClient({
       !assignedRoleIds.includes(role.id)
   );
 
+  const selectedIsSuperAdmin =
+    selectedUser?.roles.includes("super_admin") ?? false;
+
   async function handleAssignRole() {
     if (!selectedUser || !selectedRoleId) {
       setRoleMessage("Please select a role.");
@@ -133,7 +149,9 @@ export default function UsersRolesClient({
         router.refresh();
       }
     } catch {
-      setRoleMessage("An unexpected error occurred while assigning the role.");
+      setRoleMessage(
+        "An unexpected error occurred while assigning the role."
+      );
       setRoleMessageSuccess(false);
     } finally {
       setAssigning(false);
@@ -144,7 +162,9 @@ export default function UsersRolesClient({
     if (!selectedUser) return;
 
     if (selectedUser.roles.length <= 1) {
-      setRoleMessage("At least one role must remain assigned to this user.");
+      setRoleMessage(
+        "At least one role must remain assigned to this user."
+      );
       setRoleMessageSuccess(false);
       return;
     }
@@ -181,10 +201,69 @@ export default function UsersRolesClient({
         router.refresh();
       }
     } catch {
-      setRoleMessage("An unexpected error occurred while removing the role.");
+      setRoleMessage(
+        "An unexpected error occurred while removing the role."
+      );
       setRoleMessageSuccess(false);
     } finally {
       setRemovingRoleId("");
+    }
+  }
+
+  async function handleStatusChange(newStatus: AccountStatus) {
+    if (!selectedUser) return;
+
+    if (selectedIsSuperAdmin) {
+      setStatusMessage(
+        "Super Admin accounts cannot be modified here."
+      );
+      setStatusMessageSuccess(false);
+      return;
+    }
+
+    const actionLabels: Record<AccountStatus, string> = {
+      active: "activate",
+      inactive: "deactivate",
+      suspended: "suspend",
+    };
+
+    const confirmed = window.confirm(
+      `Are you sure you want to ${actionLabels[newStatus]} ${selectedUser.first_name} ${selectedUser.last_name}'s account?`
+    );
+
+    if (!confirmed) return;
+
+    setUpdatingStatus(true);
+    setStatusMessage("");
+
+    try {
+      const result = await updateUserAccountStatus(
+        selectedUser.id,
+        newStatus
+      );
+
+      setStatusMessage(result.message);
+      setStatusMessageSuccess(result.success);
+
+      if (result.success) {
+        setSelectedUser((current) =>
+          current
+            ? {
+                ...current,
+                status: newStatus,
+              }
+            : current
+        );
+
+        router.refresh();
+      }
+    } catch {
+      setStatusMessage(
+        "An unexpected error occurred while updating account status."
+      );
+      setStatusMessageSuccess(false);
+    } finally {
+      setUpdatingStatus(false);
     }
   }
 
@@ -193,7 +272,10 @@ export default function UsersRolesClient({
     setSelectedRoleId("");
     setRoleMessage("");
     setRoleMessageSuccess(false);
+    setStatusMessage("");
+    setStatusMessageSuccess(false);
     setRemovingRoleId("");
+    setUpdatingStatus(false);
   }
 
   return (
@@ -210,17 +292,38 @@ export default function UsersRolesClient({
           </h1>
 
           <p className="mt-1 text-sm text-gray-500">
-            View platform users, their assigned schools and access roles.
+            Manage platform users, assigned schools, access roles and account
+            status.
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <SummaryCard title="Total Users" value={users.length} icon={<Users size={20} />} />
-        <SummaryCard title="Active" value={activeCount} icon={<ShieldCheck size={20} />} />
-        <SummaryCard title="Inactive" value={inactiveCount} icon={<Users size={20} />} />
-        <SummaryCard title="Suspended" value={suspendedCount} icon={<ShieldCheck size={20} />} />
-        <SummaryCard title="Registered Schools" value={totalSchools} icon={<School size={20} />} />
+        <SummaryCard
+          title="Total Users"
+          value={users.length}
+          icon={<Users size={20} />}
+        />
+        <SummaryCard
+          title="Active"
+          value={activeCount}
+          icon={<ShieldCheck size={20} />}
+        />
+        <SummaryCard
+          title="Inactive"
+          value={inactiveCount}
+          icon={<Users size={20} />}
+        />
+        <SummaryCard
+          title="Suspended"
+          value={suspendedCount}
+          icon={<Ban size={20} />}
+        />
+        <SummaryCard
+          title="Registered Schools"
+          value={totalSchools}
+          icon={<School size={20} />}
+        />
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -349,6 +452,7 @@ export default function UsersRolesClient({
                       onClick={() => {
                         setSelectedUser(user);
                         setRoleMessage("");
+                        setStatusMessage("");
                         setSelectedRoleId("");
                       }}
                       className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
@@ -423,14 +527,117 @@ export default function UsersRolesClient({
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <Detail label="Phone" value={selectedUser.phone || "Not provided"} />
-                <Detail label="Assigned School" value={selectedUser.school_name} />
-                <Detail label="Account Status" value={selectedUser.status.toUpperCase()} />
-                <Detail label="Date Created" value={formatDate(selectedUser.created_at)} />
+                <Detail
+                  label="Phone"
+                  value={selectedUser.phone || "Not provided"}
+                />
+                <Detail
+                  label="Assigned School"
+                  value={selectedUser.school_name}
+                />
+                <Detail
+                  label="Account Status"
+                  value={selectedUser.status.toUpperCase()}
+                />
+                <Detail
+                  label="Date Created"
+                  value={formatDate(selectedUser.created_at)}
+                />
                 <Detail label="Profile ID" value={selectedUser.id} />
-                <Detail label="Authentication ID" value={selectedUser.auth_user_id} />
+                <Detail
+                  label="Authentication ID"
+                  value={selectedUser.auth_user_id}
+                />
               </div>
 
+              {/* ACCOUNT STATUS MANAGEMENT */}
+              <div className="rounded-xl border border-gray-200 p-4">
+                <div className="mb-3">
+                  <h3 className="font-semibold text-gray-900">
+                    Account Status Management
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Control this user's ability to access EduCore360.
+                  </p>
+                </div>
+
+                {selectedIsSuperAdmin ? (
+                  <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+                    Super Admin accounts are protected. Account status
+                    cannot be modified here.
+                  </div>
+                ) : (
+                  <>
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      {selectedUser.status !== "active" && (
+                        <button
+                          onClick={() => handleStatusChange("active")}
+                          disabled={updatingStatus}
+                          className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {updatingStatus ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <UserCheck size={14} />
+                          )}
+                          Activate
+                        </button>
+                      )}
+
+                      {selectedUser.status !== "inactive" && (
+                        <button
+                          onClick={() => handleStatusChange("inactive")}
+                          disabled={updatingStatus}
+                          className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {updatingStatus ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <UserX size={14} />
+                          )}
+                          Deactivate
+                        </button>
+                      )}
+
+                      {selectedUser.status !== "suspended" && (
+                        <button
+                          onClick={() => handleStatusChange("suspended")}
+                          disabled={updatingStatus}
+                          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {updatingStatus ? (
+                            <Loader2 size={14} className="animate-spin" />
+                          ) : (
+                            <Ban size={14} />
+                          )}
+                          Suspend
+                        </button>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-gray-500">
+                      Current status:{" "}
+                      <span className="font-semibold capitalize text-gray-800">
+                        {selectedUser.status}
+                      </span>
+                    </p>
+                  </>
+                )}
+
+                {statusMessage && (
+                  <p
+                    className={`mt-3 rounded-lg p-3 text-sm ${
+                      statusMessageSuccess
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {statusMessage}
+                  </p>
+                )}
+              </div>
+
+              {/* ASSIGNED ROLES */}
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Assigned Roles
@@ -494,6 +701,7 @@ export default function UsersRolesClient({
                 </div>
               </div>
 
+              {/* ROLE ASSIGNMENT */}
               <div className="rounded-xl border border-gray-200 p-4">
                 <div className="mb-3">
                   <h3 className="flex items-center gap-2 font-semibold text-gray-900">
@@ -574,6 +782,7 @@ export default function UsersRolesClient({
                 )}
               </div>
 
+              {/* AVAILABLE ROLES */}
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Available Platform Roles
