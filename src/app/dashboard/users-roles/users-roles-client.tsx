@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useMemo, useState } from "react";
@@ -14,9 +13,10 @@ import {
   X,
   Plus,
   Loader2,
+  Trash2,
 } from "lucide-react";
 import type { UserRecord, UserRoleRecord } from "./page";
-import { assignUserRole } from "./actions";
+import { assignUserRole, removeUserRole } from "./actions";
 
 type Props = {
   users: UserRecord[];
@@ -37,6 +37,8 @@ export default function UsersRolesClient({
 
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [assigning, setAssigning] = useState(false);
+  const [removingRoleId, setRemovingRoleId] = useState("");
+
   const [roleMessage, setRoleMessage] = useState("");
   const [roleMessageSuccess, setRoleMessageSuccess] = useState(false);
 
@@ -102,29 +104,87 @@ export default function UsersRolesClient({
     setAssigning(true);
     setRoleMessage("");
 
-    const result = await assignUserRole(
-      selectedUser.id,
-      selectedRoleId
-    );
-
-    setAssigning(false);
-    setRoleMessage(result.message);
-    setRoleMessageSuccess(result.success);
-
-    if (result.success) {
-      const assignedRole = availableRoles.find(
-        (role) => role.id === selectedRoleId
+    try {
+      const result = await assignUserRole(
+        selectedUser.id,
+        selectedRoleId
       );
 
-      if (assignedRole) {
-        setSelectedUser({
-          ...selectedUser,
-          roles: [...selectedUser.roles, assignedRole.name],
-        });
-      }
+      setRoleMessage(result.message);
+      setRoleMessageSuccess(result.success);
 
-      setSelectedRoleId("");
-      router.refresh();
+      if (result.success) {
+        const assignedRole = availableRoles.find(
+          (role) => role.id === selectedRoleId
+        );
+
+        if (assignedRole) {
+          setSelectedUser((current) =>
+            current
+              ? {
+                  ...current,
+                  roles: [...current.roles, assignedRole.name],
+                }
+              : current
+          );
+        }
+
+        setSelectedRoleId("");
+        router.refresh();
+      }
+    } catch {
+      setRoleMessage("An unexpected error occurred while assigning the role.");
+      setRoleMessageSuccess(false);
+    } finally {
+      setAssigning(false);
+    }
+  }
+
+  async function handleRemoveRole(role: UserRoleRecord) {
+    if (!selectedUser) return;
+
+    if (selectedUser.roles.length <= 1) {
+      setRoleMessage("At least one role must remain assigned to this user.");
+      setRoleMessageSuccess(false);
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to remove the ${formatRole(
+        role.name
+      )} role from this user?`
+    );
+
+    if (!confirmed) return;
+
+    setRemovingRoleId(role.id);
+    setRoleMessage("");
+
+    try {
+      const result = await removeUserRole(selectedUser.id, role.id);
+
+      setRoleMessage(result.message);
+      setRoleMessageSuccess(result.success);
+
+      if (result.success) {
+        setSelectedUser((current) =>
+          current
+            ? {
+                ...current,
+                roles: current.roles.filter(
+                  (assignedRole) => assignedRole !== role.name
+                ),
+              }
+            : current
+        );
+
+        router.refresh();
+      }
+    } catch {
+      setRoleMessage("An unexpected error occurred while removing the role.");
+      setRoleMessageSuccess(false);
+    } finally {
+      setRemovingRoleId("");
     }
   }
 
@@ -133,6 +193,7 @@ export default function UsersRolesClient({
     setSelectedRoleId("");
     setRoleMessage("");
     setRoleMessageSuccess(false);
+    setRemovingRoleId("");
   }
 
   return (
@@ -375,16 +436,56 @@ export default function UsersRolesClient({
                   Assigned Roles
                 </p>
 
-                <div className="flex flex-wrap gap-2">
+                <div className="space-y-2">
                   {selectedUser.roles.length > 0 ? (
-                    selectedUser.roles.map((role) => (
-                      <span
-                        key={role}
-                        className="rounded-full bg-blue-50 px-3 py-1.5 text-sm font-medium text-blue-700"
-                      >
-                        {formatRole(role)}
-                      </span>
-                    ))
+                    selectedUser.roles.map((roleName) => {
+                      const role = availableRoles.find(
+                        (item) => item.name === roleName
+                      );
+
+                      const isProtected = roleName === "super_admin";
+                      const isLastRole = selectedUser.roles.length <= 1;
+                      const isRemoving = role?.id === removingRoleId;
+
+                      return (
+                        <div
+                          key={roleName}
+                          className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2"
+                        >
+                          <span className="text-sm font-medium text-gray-800">
+                            {formatRole(roleName)}
+                          </span>
+
+                          {isProtected ? (
+                            <span className="text-xs font-semibold text-gray-400">
+                              Protected
+                            </span>
+                          ) : role ? (
+                            <button
+                              onClick={() => handleRemoveRole(role)}
+                              disabled={
+                                isLastRole ||
+                                !!removingRoleId ||
+                                assigning
+                              }
+                              title={
+                                isLastRole
+                                  ? "At least one role must remain assigned."
+                                  : "Remove this role"
+                              }
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              {isRemoving ? (
+                                <Loader2 size={14} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={14} />
+                              )}
+                              {isRemoving ? "Removing..." : "Remove"}
+                            </button>
+                          ) : null}
+                        </div>
+                      );
+                    })
                   ) : (
                     <span className="text-sm text-gray-400">
                       No role assigned
@@ -426,7 +527,11 @@ export default function UsersRolesClient({
 
                       <button
                         onClick={handleAssignRole}
-                        disabled={!selectedRoleId || assigning}
+                        disabled={
+                          !selectedRoleId ||
+                          assigning ||
+                          !!removingRoleId
+                        }
                         className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {assigning ? (
