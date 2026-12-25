@@ -2,6 +2,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   Users,
   Search,
@@ -11,8 +12,11 @@ import {
   Phone,
   CalendarDays,
   X,
+  Plus,
+  Loader2,
 } from "lucide-react";
 import type { UserRecord, UserRoleRecord } from "./page";
+import { assignUserRole } from "./actions";
 
 type Props = {
   users: UserRecord[];
@@ -25,9 +29,16 @@ export default function UsersRolesClient({
   availableRoles,
   totalSchools,
 }: Props) {
+  const router = useRouter();
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedUser, setSelectedUser] = useState<UserRecord | null>(null);
+
+  const [selectedRoleId, setSelectedRoleId] = useState("");
+  const [assigning, setAssigning] = useState(false);
+  const [roleMessage, setRoleMessage] = useState("");
+  const [roleMessageSuccess, setRoleMessageSuccess] = useState(false);
 
   const filteredUsers = useMemo(() => {
     const term = search.toLowerCase().trim();
@@ -69,6 +80,61 @@ export default function UsersRolesClient({
   const formatRole = (role: string) =>
     role.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
+  const assignedRoleIds = selectedUser
+    ? availableRoles
+        .filter((role) => selectedUser.roles.includes(role.name))
+        .map((role) => role.id)
+    : [];
+
+  const assignableRoles = availableRoles.filter(
+    (role) =>
+      role.name !== "super_admin" &&
+      !assignedRoleIds.includes(role.id)
+  );
+
+  async function handleAssignRole() {
+    if (!selectedUser || !selectedRoleId) {
+      setRoleMessage("Please select a role.");
+      setRoleMessageSuccess(false);
+      return;
+    }
+
+    setAssigning(true);
+    setRoleMessage("");
+
+    const result = await assignUserRole(
+      selectedUser.id,
+      selectedRoleId
+    );
+
+    setAssigning(false);
+    setRoleMessage(result.message);
+    setRoleMessageSuccess(result.success);
+
+    if (result.success) {
+      const assignedRole = availableRoles.find(
+        (role) => role.id === selectedRoleId
+      );
+
+      if (assignedRole) {
+        setSelectedUser({
+          ...selectedUser,
+          roles: [...selectedUser.roles, assignedRole.name],
+        });
+      }
+
+      setSelectedRoleId("");
+      router.refresh();
+    }
+  }
+
+  function closeDetails() {
+    setSelectedUser(null);
+    setSelectedRoleId("");
+    setRoleMessage("");
+    setRoleMessageSuccess(false);
+  }
+
   return (
     <div className="space-y-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -89,31 +155,11 @@ export default function UsersRolesClient({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <SummaryCard
-          title="Total Users"
-          value={users.length}
-          icon={<Users size={20} />}
-        />
-        <SummaryCard
-          title="Active"
-          value={activeCount}
-          icon={<ShieldCheck size={20} />}
-        />
-        <SummaryCard
-          title="Inactive"
-          value={inactiveCount}
-          icon={<Users size={20} />}
-        />
-        <SummaryCard
-          title="Suspended"
-          value={suspendedCount}
-          icon={<ShieldCheck size={20} />}
-        />
-        <SummaryCard
-          title="Registered Schools"
-          value={totalSchools}
-          icon={<School size={20} />}
-        />
+        <SummaryCard title="Total Users" value={users.length} icon={<Users size={20} />} />
+        <SummaryCard title="Active" value={activeCount} icon={<ShieldCheck size={20} />} />
+        <SummaryCard title="Inactive" value={inactiveCount} icon={<Users size={20} />} />
+        <SummaryCard title="Suspended" value={suspendedCount} icon={<ShieldCheck size={20} />} />
+        <SummaryCard title="Registered Schools" value={totalSchools} icon={<School size={20} />} />
       </div>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
@@ -239,7 +285,11 @@ export default function UsersRolesClient({
 
                   <td className="px-5 py-4">
                     <button
-                      onClick={() => setSelectedUser(user)}
+                      onClick={() => {
+                        setSelectedUser(user);
+                        setRoleMessage("");
+                        setSelectedRoleId("");
+                      }}
                       className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
                     >
                       View Details
@@ -271,8 +321,8 @@ export default function UsersRolesClient({
       </section>
 
       {selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
+          <div className="my-auto w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-gray-100 p-5">
               <div>
                 <h2 className="text-lg font-bold text-gray-900">
@@ -284,7 +334,7 @@ export default function UsersRolesClient({
               </div>
 
               <button
-                onClick={() => setSelectedUser(null)}
+                onClick={closeDetails}
                 className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
                 aria-label="Close user details"
               >
@@ -292,7 +342,7 @@ export default function UsersRolesClient({
               </button>
             </div>
 
-            <div className="space-y-5 p-6">
+            <div className="max-h-[75vh] space-y-5 overflow-y-auto p-6">
               <div className="flex items-center gap-4">
                 <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-lg font-bold text-emerald-700">
                   {selectedUser.first_name.charAt(0)}
@@ -343,6 +393,82 @@ export default function UsersRolesClient({
                 </div>
               </div>
 
+              <div className="rounded-xl border border-gray-200 p-4">
+                <div className="mb-3">
+                  <h3 className="flex items-center gap-2 font-semibold text-gray-900">
+                    <Plus size={17} className="text-emerald-600" />
+                    Assign Additional Role
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Add another access role to this user's existing school.
+                  </p>
+                </div>
+
+                {selectedUser.school_id ? (
+                  <>
+                    <div className="flex flex-col gap-3 sm:flex-row">
+                      <select
+                        value={selectedRoleId}
+                        onChange={(e) => {
+                          setSelectedRoleId(e.target.value);
+                          setRoleMessage("");
+                        }}
+                        className="form-input min-w-0 flex-1"
+                        disabled={assigning || assignableRoles.length === 0}
+                      >
+                        <option value="">Select a role</option>
+                        {assignableRoles.map((role) => (
+                          <option key={role.id} value={role.id}>
+                            {formatRole(role.name)}
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        onClick={handleAssignRole}
+                        disabled={!selectedRoleId || assigning}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {assigning ? (
+                          <>
+                            <Loader2 size={16} className="animate-spin" />
+                            Assigning...
+                          </>
+                        ) : (
+                          <>
+                            <Plus size={16} />
+                            Assign Role
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {assignableRoles.length === 0 && (
+                      <p className="mt-2 text-xs text-gray-500">
+                        No additional assignable roles are available.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-amber-700">
+                    This is a platform-level account without a school
+                    assignment. School-based roles cannot be assigned here.
+                  </p>
+                )}
+
+                {roleMessage && (
+                  <p
+                    className={`mt-3 rounded-lg p-3 text-sm ${
+                      roleMessageSuccess
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-red-50 text-red-700"
+                    }`}
+                  >
+                    {roleMessage}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Available Platform Roles
@@ -363,7 +489,7 @@ export default function UsersRolesClient({
 
             <div className="flex justify-end border-t border-gray-100 bg-gray-50 p-4">
               <button
-                onClick={() => setSelectedUser(null)}
+                onClick={closeDetails}
                 className="rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-800"
               >
                 Close
