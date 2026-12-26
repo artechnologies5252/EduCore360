@@ -63,6 +63,12 @@ const paymentStyles: Record<string, string> = {
   refunded: "text-slate-500",
 };
 
+const validPaymentModels = [
+  "free_trial",
+  "school_paid",
+  "student_paid",
+] as const;
+
 function formatMoney(value: number | null | undefined) {
   if (value === null || value === undefined) return "—";
 
@@ -125,8 +131,15 @@ export default function SubscriptionsClient({
   const [trialStart, setTrialStart] = useState("");
   const [trialEnd, setTrialEnd] = useState("");
 
-  const selectedPlanRecord = plans.find((plan) => plan.id === selectedPlan);
+  const selectedPlanRecord = plans.find(
+    (plan) => plan.id === selectedPlan
+  );
+
   const selectedModel = selectedPlanRecord?.plan_type ?? "";
+
+  const validSelectedModel = validPaymentModels.includes(
+    selectedModel as (typeof validPaymentModels)[number]
+  );
 
   const availableSessions = sessions.filter(
     (session) => session.school_id === selectedSchool
@@ -199,8 +212,19 @@ export default function SubscriptionsClient({
 
     if (submitting) return;
 
+    if (!validSelectedModel) {
+      setMessage({
+        success: false,
+        message: "Please select a valid subscription plan.",
+      });
+      return;
+    }
+
     const form = event.currentTarget;
     const formData = new FormData(form);
+
+    // Always submit the model associated with the selected plan.
+    formData.set("payment_model", selectedModel);
 
     setSubmitting(true);
     setMessage(null);
@@ -353,11 +377,31 @@ export default function SubscriptionsClient({
       )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <SummaryCard title="Total Subscriptions" value={subscriptions.length} icon={<CreditCard size={20} />} />
-        <SummaryCard title="Active" value={activeCount} icon={<CheckCircle2 size={20} />} />
-        <SummaryCard title="Pending Approval" value={pendingCount} icon={<Clock3 size={20} />} />
-        <SummaryCard title="Approved" value={approvedCount} icon={<ShieldCheck size={20} />} />
-        <SummaryCard title="School-Paid" value={schoolPaidCount} icon={<School size={20} />} />
+        <SummaryCard
+          title="Total Subscriptions"
+          value={subscriptions.length}
+          icon={<CreditCard size={20} />}
+        />
+        <SummaryCard
+          title="Active"
+          value={activeCount}
+          icon={<CheckCircle2 size={20} />}
+        />
+        <SummaryCard
+          title="Pending Approval"
+          value={pendingCount}
+          icon={<Clock3 size={20} />}
+        />
+        <SummaryCard
+          title="Approved"
+          value={approvedCount}
+          icon={<ShieldCheck size={20} />}
+        />
+        <SummaryCard
+          title="School-Paid"
+          value={schoolPaidCount}
+          icon={<School size={20} />}
+        />
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-slate-200">
@@ -486,7 +530,8 @@ export default function SubscriptionsClient({
                           {subscription.plan_name}
                         </p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {modelLabels[subscription.payment_model]}
+                          {modelLabels[subscription.payment_model] ??
+                            formatLabel(subscription.payment_model)}
                         </p>
                       </td>
 
@@ -496,14 +541,18 @@ export default function SubscriptionsClient({
                             <p className="font-semibold text-slate-800">
                               {formatMoney(subscription.agreed_school_amount)}
                             </p>
-                            <p className="mt-1 text-xs text-slate-500">School subscription</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              School subscription
+                            </p>
                           </div>
                         ) : subscription.payment_model === "student_paid" ? (
                           <div>
                             <p className="font-semibold text-slate-800">
                               {formatMoney(subscription.agreed_student_amount)}
                             </p>
-                            <p className="mt-1 text-xs text-slate-500">Per student / session</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              Per student / session
+                            </p>
                           </div>
                         ) : (
                           <span className="text-slate-500">No charge</span>
@@ -511,7 +560,12 @@ export default function SubscriptionsClient({
                       </td>
 
                       <td className="px-5 py-4">
-                        <span className={`text-xs font-semibold ${paymentStyles[subscription.payment_status] ?? "text-slate-500"}`}>
+                        <span
+                          className={`text-xs font-semibold ${
+                            paymentStyles[subscription.payment_status] ??
+                            "text-slate-500"
+                          }`}
+                        >
                           {formatLabel(subscription.payment_status)}
                         </span>
                         {subscription.payment_model === "school_paid" && (
@@ -522,7 +576,12 @@ export default function SubscriptionsClient({
                       </td>
 
                       <td className="px-5 py-4">
-                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${statusStyles[subscription.status] ?? "border-slate-200 bg-slate-50 text-slate-600"}`}>
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                            statusStyles[subscription.status] ??
+                            "border-slate-200 bg-slate-50 text-slate-600"
+                          }`}
+                        >
                           {formatLabel(subscription.status)}
                         </span>
                       </td>
@@ -541,19 +600,61 @@ export default function SubscriptionsClient({
                           ) : (
                             <>
                               {subscription.status === "pending" && (
-                                <ActionButton label="Approve" color="emerald" onClick={() => handleSubscriptionAction(subscription, "approve")} />
+                                <ActionButton
+                                  label="Approve"
+                                  color="emerald"
+                                  onClick={() =>
+                                    handleSubscriptionAction(
+                                      subscription,
+                                      "approve"
+                                    )
+                                  }
+                                />
                               )}
 
-                              {["approved", "suspended"].includes(subscription.status) && (
-                                <ActionButton label="Activate" color="blue" onClick={() => handleSubscriptionAction(subscription, "activate")} />
+                              {["approved", "suspended"].includes(
+                                subscription.status
+                              ) && (
+                                <ActionButton
+                                  label="Activate"
+                                  color="blue"
+                                  onClick={() =>
+                                    handleSubscriptionAction(
+                                      subscription,
+                                      "activate"
+                                    )
+                                  }
+                                />
                               )}
 
-                              {["approved", "active"].includes(subscription.status) && (
-                                <ActionButton label="Suspend" color="amber" onClick={() => handleSubscriptionAction(subscription, "suspend")} />
+                              {["approved", "active"].includes(
+                                subscription.status
+                              ) && (
+                                <ActionButton
+                                  label="Suspend"
+                                  color="amber"
+                                  onClick={() =>
+                                    handleSubscriptionAction(
+                                      subscription,
+                                      "suspend"
+                                    )
+                                  }
+                                />
                               )}
 
-                              {!["cancelled", "expired"].includes(subscription.status) && (
-                                <ActionButton label="Cancel" color="red" onClick={() => handleSubscriptionAction(subscription, "cancel")} />
+                              {!["cancelled", "expired"].includes(
+                                subscription.status
+                              ) && (
+                                <ActionButton
+                                  label="Cancel"
+                                  color="red"
+                                  onClick={() =>
+                                    handleSubscriptionAction(
+                                      subscription,
+                                      "cancel"
+                                    )
+                                  }
+                                />
                               )}
                             </>
                           )}
@@ -575,7 +676,9 @@ export default function SubscriptionsClient({
       {activeTab === "plans" && (
         <section className="space-y-5">
           <div>
-            <h2 className="font-bold text-slate-900">Available Subscription Plans</h2>
+            <h2 className="font-bold text-slate-900">
+              Available Subscription Plans
+            </h2>
             <p className="mt-1 text-sm text-slate-500">
               These are the platform's subscription models. Negotiated prices
               are configured separately for each school and session.
@@ -584,7 +687,10 @@ export default function SubscriptionsClient({
 
           <div className="grid gap-5 lg:grid-cols-3">
             {plans.map((plan) => (
-              <div key={plan.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <div
+                key={plan.id}
+                className="flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
                     {plan.plan_type === "free_trial" ? (
@@ -596,25 +702,42 @@ export default function SubscriptionsClient({
                     )}
                   </div>
 
-                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${plan.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                      plan.is_active
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
                     {plan.is_active ? "Active" : "Inactive"}
                   </span>
                 </div>
 
-                <h3 className="mt-5 text-lg font-bold text-slate-900">{plan.plan_name}</h3>
+                <h3 className="mt-5 text-lg font-bold text-slate-900">
+                  {plan.plan_name}
+                </h3>
 
                 <p className="mt-2 min-h-16 text-sm leading-6 text-slate-500">
                   {plan.description || "No description has been added yet."}
                 </p>
 
                 <div className="mt-4 rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Plan type</p>
-                  <p className="mt-1 font-semibold text-slate-800">{modelLabels[plan.plan_type]}</p>
-                  <p className="mt-2 text-xs text-slate-500">Code: {plan.plan_code}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Plan type
+                  </p>
+                  <p className="mt-1 font-semibold text-slate-800">
+                    {modelLabels[plan.plan_type] ??
+                      formatLabel(plan.plan_type)}
+                  </p>
+                  <p className="mt-2 text-xs text-slate-500">
+                    Code: {plan.plan_code}
+                  </p>
                 </div>
 
                 <div className="mt-auto flex items-center justify-between border-t border-slate-100 pt-5">
-                  <span className="text-xs text-slate-400">Configurable per school/session</span>
+                  <span className="text-xs text-slate-400">
+                    Configurable per school/session
+                  </span>
                   <button
                     type="button"
                     onClick={() => openPlanEditor(plan)}
@@ -631,7 +754,10 @@ export default function SubscriptionsClient({
       )}
 
       {showCreate && (
-        <Modal onClose={closeCreateForm} title="Configure School Subscription">
+        <Modal
+          onClose={closeCreateForm}
+          title="Configure School Subscription"
+        >
           <form onSubmit={handleCreateSubscription} className="space-y-5">
             {message && <Feedback message={message} />}
 
@@ -653,9 +779,13 @@ export default function SubscriptionsClient({
                 className="form-input"
               >
                 <option value="">Select school</option>
-                {schools.filter((school) => school.status === "active").map((school) => (
-                  <option key={school.id} value={school.id}>{school.name}</option>
-                ))}
+                {schools
+                  .filter((school) => school.status === "active")
+                  .map((school) => (
+                    <option key={school.id} value={school.id}>
+                      {school.name}
+                    </option>
+                  ))}
               </select>
             </FormField>
 
@@ -665,13 +795,18 @@ export default function SubscriptionsClient({
                 required
                 value={selectedSession}
                 disabled={!selectedSchool}
-                onChange={(event) => setSelectedSession(event.target.value)}
+                onChange={(event) =>
+                  setSelectedSession(event.target.value)
+                }
                 className="form-input"
               >
                 <option value="">Select academic session</option>
                 {availableSessions.map((session) => (
                   <option key={session.id} value={session.id}>
-                    {session.name} {session.status !== "active" ? `(${session.status})` : ""}
+                    {session.name}{" "}
+                    {session.status !== "active"
+                      ? `(${session.status})`
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -695,16 +830,29 @@ export default function SubscriptionsClient({
                 className="form-input"
               >
                 <option value="">Select subscription plan</option>
-                {plans.filter((plan) => plan.is_active).map((plan) => (
-                  <option key={plan.id} value={plan.id}>{plan.plan_name}</option>
-                ))}
+                {plans
+                  .filter((plan) => plan.is_active)
+                  .map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.plan_name}
+                    </option>
+                  ))}
               </select>
             </FormField>
+
+            {/* Automatically submit the model belonging to the selected plan. */}
+            <input
+              type="hidden"
+              name="payment_model"
+              value={validSelectedModel ? selectedModel : ""}
+            />
 
             {selectedModel === "free_trial" && (
               <div className="space-y-4 rounded-xl border border-slate-200 p-4">
                 <div>
-                  <h3 className="font-semibold text-slate-900">Trial Period</h3>
+                  <h3 className="font-semibold text-slate-900">
+                    Trial Period
+                  </h3>
                   <p className="mt-1 text-xs text-slate-500">
                     Trial access will only be active within these approved dates.
                   </p>
@@ -717,7 +865,9 @@ export default function SubscriptionsClient({
                       name="trial_start_date"
                       required
                       value={trialStart}
-                      onChange={(event) => setTrialStart(event.target.value)}
+                      onChange={(event) =>
+                        setTrialStart(event.target.value)
+                      }
                       className="form-input"
                     />
                   </FormField>
@@ -729,7 +879,9 @@ export default function SubscriptionsClient({
                       required
                       min={trialStart || undefined}
                       value={trialEnd}
-                      onChange={(event) => setTrialEnd(event.target.value)}
+                      onChange={(event) =>
+                        setTrialEnd(event.target.value)
+                      }
                       className="form-input"
                     />
                   </FormField>
@@ -740,7 +892,9 @@ export default function SubscriptionsClient({
             {selectedModel === "school_paid" && (
               <div className="space-y-3 rounded-xl border border-slate-200 p-4">
                 <div>
-                  <h3 className="font-semibold text-slate-900">Agreed School Subscription Fee</h3>
+                  <h3 className="font-semibold text-slate-900">
+                    Agreed School Subscription Fee
+                  </h3>
                   <p className="mt-1 text-xs text-slate-500">
                     Enter the amount negotiated between the school and the
                     EduCore360 team for the complete academic session.
@@ -768,7 +922,9 @@ export default function SubscriptionsClient({
             {selectedModel === "student_paid" && (
               <div className="space-y-3 rounded-xl border border-slate-200 p-4">
                 <div>
-                  <h3 className="font-semibold text-slate-900">Student Session Access Fee</h3>
+                  <h3 className="font-semibold text-slate-900">
+                    Student Session Access Fee
+                  </h3>
                   <p className="mt-1 text-xs text-slate-500">
                     This is the agreed amount each student pays once for access
                     to designated student portal services throughout the full
@@ -796,6 +952,13 @@ export default function SubscriptionsClient({
               </div>
             )}
 
+            {selectedPlan && !validSelectedModel && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                The selected plan has an unrecognized subscription model.
+                Please check its plan type in the Plan Catalogue.
+              </div>
+            )}
+
             <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
               <button
                 type="button"
@@ -810,7 +973,7 @@ export default function SubscriptionsClient({
                 type="submit"
                 disabled={
                   submitting ||
-                  !selectedModel ||
+                  !validSelectedModel ||
                   !selectedSchool ||
                   !selectedSession
                 }
@@ -842,8 +1005,12 @@ export default function SubscriptionsClient({
             {message && <Feedback message={message} />}
 
             <div className="rounded-xl bg-slate-50 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Plan code</p>
-              <p className="mt-1 font-semibold text-slate-900">{editingPlan.plan_code}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Plan code
+              </p>
+              <p className="mt-1 font-semibold text-slate-900">
+                {editingPlan.plan_code}
+              </p>
               <p className="mt-2 text-xs text-slate-500">
                 The plan type and code are fixed to preserve existing subscription records.
               </p>
@@ -855,7 +1022,9 @@ export default function SubscriptionsClient({
                 rows={4}
                 maxLength={1000}
                 value={planDescription}
-                onChange={(event) => setPlanDescription(event.target.value)}
+                onChange={(event) =>
+                  setPlanDescription(event.target.value)
+                }
                 placeholder="Describe what this plan provides..."
                 className="form-input min-h-28 resize-y"
               />
@@ -869,7 +1038,9 @@ export default function SubscriptionsClient({
                 className="h-4 w-4 accent-emerald-700"
               />
               <span>
-                <span className="block text-sm font-semibold text-slate-800">Plan is active</span>
+                <span className="block text-sm font-semibold text-slate-800">
+                  Plan is active
+                </span>
                 <span className="mt-1 block text-xs text-slate-500">
                   Inactive plans cannot be selected for new subscriptions.
                 </span>
@@ -943,7 +1114,9 @@ function SummaryCard({
           {icon}
         </div>
       </div>
-      <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">{value}</p>
+      <p className="mt-4 text-2xl font-bold tracking-tight text-slate-900">
+        {value}
+      </p>
     </div>
   );
 }
@@ -982,7 +1155,9 @@ function Modal({
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
           <div>
             <h2 className="text-lg font-bold text-slate-900">{title}</h2>
-            <p className="mt-1 text-xs text-slate-500">EduCore360 Platform Administration</p>
+            <p className="mt-1 text-xs text-slate-500">
+              EduCore360 Platform Administration
+            </p>
           </div>
 
           <button
