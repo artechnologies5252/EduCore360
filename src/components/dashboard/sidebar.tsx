@@ -51,7 +51,7 @@ const platformNavigation = [
     label: "Subscription Plans",
     href: "/dashboard/subscriptions",
     icon: CreditCard,
-    available: false,
+    available: true,
   },
   {
     label: "Payments & Billing",
