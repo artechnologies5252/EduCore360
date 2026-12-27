@@ -57,19 +57,19 @@ const platformNavigation = [
     label: "Payments & Billing",
     href: "/dashboard/billing",
     icon: Receipt,
-    available: false,
+    available: true,
   },
   {
     label: "Audit Logs",
     href: "/dashboard/audit-logs",
     icon: ClipboardList,
-    available: false,
+    available: true,
   },
   {
     label: "Platform Settings",
     href: "/dashboard/platform-settings",
     icon: Settings,
-    available: false,
+    available: true,
   },
 ];
 
@@ -78,6 +78,7 @@ export default function Sidebar() {
   const router = useRouter();
 
   const [role, setRole] = useState<UserRole | null>(null);
+  const [roleNames, setRoleNames] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -144,6 +145,7 @@ export default function Sidebar() {
 
         if (mounted) {
           setRole(detectedRole);
+          setRoleNames(roleNames.map((name) => String(name).toLowerCase()));
         }
       } catch (error) {
         console.error("Sidebar role loading error:", error);
@@ -245,7 +247,7 @@ export default function Sidebar() {
             );
           })
         ) : (
-          navigation.map((item) => {
+          [...navigation.filter((item) => item.href !== "/dashboard/finance" || roleNames.includes("bursar")), ...(role === "school_admin" ? [{ label: "Audit Logs", href: "/dashboard/audit-logs", icon: ClipboardList }] : [])].map((item) => {
             const active =
               pathname === item.href ||
               (item.href !== "/dashboard" &&
