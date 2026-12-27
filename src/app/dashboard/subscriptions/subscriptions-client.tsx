@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useMemo, useState } from "react";
@@ -16,6 +15,7 @@ import {
   Loader2,
   Pencil,
   GraduationCap,
+  CalendarDays,
 } from "lucide-react";
 
 import {
@@ -39,6 +39,11 @@ type Props = {
   subscriptions: SubscriptionRecord[];
 };
 
+type SubscriptionDates = {
+  trial_start_date?: string | null;
+  trial_end_date?: string | null;
+};
+
 const modelLabels: Record<string, string> = {
   free_trial: "Free Trial",
   school_paid: "School-Paid",
@@ -48,6 +53,7 @@ const modelLabels: Record<string, string> = {
 const statusStyles: Record<string, string> = {
   pending: "bg-amber-50 text-amber-700 border-amber-200",
   approved: "bg-blue-50 text-blue-700 border-blue-200",
+  scheduled: "bg-violet-50 text-violet-700 border-violet-200",
   active: "bg-emerald-50 text-emerald-700 border-emerald-200",
   expired: "bg-slate-100 text-slate-600 border-slate-200",
   suspended: "bg-red-50 text-red-700 border-red-200",
@@ -90,6 +96,44 @@ function formatDate(value: string | null | undefined) {
       year: "numeric",
     }
   );
+}
+
+function getLagosToday() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const day = parts.find((part) => part.type === "day")?.value ?? "";
+
+  return `${year}-${month}-${day}`;
+}
+
+function getSubscriptionDates(
+  subscription: SubscriptionRecord
+): SubscriptionDates {
+  return subscription as SubscriptionRecord & SubscriptionDates;
+}
+
+function isScheduledTrial(subscription: SubscriptionRecord) {
+  const dates = getSubscriptionDates(subscription);
+
+  return (
+    subscription.payment_model === "free_trial" &&
+    subscription.status === "approved" &&
+    !!dates.trial_start_date &&
+    dates.trial_start_date.slice(0, 10) > getLagosToday()
+  );
+}
+
+function getDisplayStatus(subscription: SubscriptionRecord) {
+  return isScheduledTrial(subscription)
+    ? "scheduled"
+    : subscription.status;
 }
 
 function formatLabel(value: string) {
@@ -149,6 +193,8 @@ export default function SubscriptionsClient({
     const term = search.trim().toLowerCase();
 
     return subscriptions.filter((subscription) => {
+      const displayStatus = getDisplayStatus(subscription);
+
       const matchesSearch =
         !term ||
         [
@@ -156,14 +202,15 @@ export default function SubscriptionsClient({
           subscription.session_name,
           subscription.plan_name,
           subscription.payment_model,
-          subscription.status,
+          displayStatus,
         ]
           .join(" ")
           .toLowerCase()
           .includes(term);
 
       const matchesStatus =
-        statusFilter === "all" || subscription.status === statusFilter;
+        statusFilter === "all" ||
+        displayStatus === statusFilter;
 
       const matchesModel =
         modelFilter === "all" ||
@@ -181,8 +228,13 @@ export default function SubscriptionsClient({
     (item) => item.status === "pending"
   ).length;
 
+  const scheduledCount = subscriptions.filter(
+    (item) => isScheduledTrial(item)
+  ).length;
+
   const approvedCount = subscriptions.filter(
-    (item) => item.status === "approved"
+    (item) =>
+      item.status === "approved" && !isScheduledTrial(item)
   ).length;
 
   const schoolPaidCount = subscriptions.filter(
@@ -223,7 +275,6 @@ export default function SubscriptionsClient({
     const form = event.currentTarget;
     const formData = new FormData(form);
 
-    // Always submit the model associated with the selected plan.
     formData.set("payment_model", selectedModel);
 
     setSubmitting(true);
@@ -376,7 +427,7 @@ export default function SubscriptionsClient({
         <Feedback message={message} />
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <SummaryCard
           title="Total Subscriptions"
           value={subscriptions.length}
@@ -391,6 +442,11 @@ export default function SubscriptionsClient({
           title="Pending Approval"
           value={pendingCount}
           icon={<Clock3 size={20} />}
+        />
+        <SummaryCard
+          title="Scheduled"
+          value={scheduledCount}
+          icon={<CalendarDays size={20} />}
         />
         <SummaryCard
           title="Approved"
@@ -464,6 +520,7 @@ export default function SubscriptionsClient({
               >
                 <option value="all">All statuses</option>
                 <option value="pending">Pending</option>
+                <option value="scheduled">Scheduled</option>
                 <option value="approved">Approved</option>
                 <option value="active">Active</option>
                 <option value="suspended">Suspended</option>
@@ -500,7 +557,7 @@ export default function SubscriptionsClient({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1050px] text-left text-sm">
+              <table className="w-full min-w-[1100px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="px-5 py-4 font-semibold">School / Session</th>
@@ -514,154 +571,189 @@ export default function SubscriptionsClient({
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
-                  {filteredSubscriptions.map((subscription) => (
-                    <tr key={subscription.id} className="hover:bg-slate-50/70">
-                      <td className="px-5 py-4">
-                        <p className="font-semibold text-slate-900">
-                          {subscription.school_name}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {subscription.session_name}
-                        </p>
-                      </td>
+                  {filteredSubscriptions.map((subscription) => {
+                    const dates = getSubscriptionDates(subscription);
+                    const displayStatus =
+                      getDisplayStatus(subscription);
+                    const scheduled =
+                      displayStatus === "scheduled";
 
-                      <td className="px-5 py-4">
-                        <p className="font-medium text-slate-800">
-                          {subscription.plan_name}
-                        </p>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {modelLabels[subscription.payment_model] ??
-                            formatLabel(subscription.payment_model)}
-                        </p>
-                      </td>
-
-                      <td className="px-5 py-4">
-                        {subscription.payment_model === "school_paid" ? (
-                          <div>
-                            <p className="font-semibold text-slate-800">
-                              {formatMoney(subscription.agreed_school_amount)}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              School subscription
-                            </p>
-                          </div>
-                        ) : subscription.payment_model === "student_paid" ? (
-                          <div>
-                            <p className="font-semibold text-slate-800">
-                              {formatMoney(subscription.agreed_student_amount)}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              Per student / session
-                            </p>
-                          </div>
-                        ) : (
-                          <span className="text-slate-500">No charge</span>
-                        )}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <span
-                          className={`text-xs font-semibold ${
-                            paymentStyles[subscription.payment_status] ??
-                            "text-slate-500"
-                          }`}
-                        >
-                          {formatLabel(subscription.payment_status)}
-                        </span>
-                        {subscription.payment_model === "school_paid" && (
-                          <p className="mt-1 text-xs text-slate-500">
-                            Paid: {formatMoney(subscription.amount_paid)}
+                    return (
+                      <tr
+                        key={subscription.id}
+                        className="hover:bg-slate-50/70"
+                      >
+                        <td className="px-5 py-4">
+                          <p className="font-semibold text-slate-900">
+                            {subscription.school_name}
                           </p>
-                        )}
-                      </td>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {subscription.session_name}
+                          </p>
+                        </td>
 
-                      <td className="px-5 py-4">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                            statusStyles[subscription.status] ??
-                            "border-slate-200 bg-slate-50 text-slate-600"
-                          }`}
-                        >
-                          {formatLabel(subscription.status)}
-                        </span>
-                      </td>
+                        <td className="px-5 py-4">
+                          <p className="font-medium text-slate-800">
+                            {subscription.plan_name}
+                          </p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {modelLabels[subscription.payment_model] ??
+                              formatLabel(subscription.payment_model)}
+                          </p>
+                        </td>
 
-                      <td className="px-5 py-4 text-slate-500">
-                        {formatDate(subscription.created_at)}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {workingId === subscription.id ? (
-                            <span className="inline-flex items-center gap-2 text-xs text-slate-500">
-                              <Loader2 size={15} className="animate-spin" />
-                              Processing
-                            </span>
+                        <td className="px-5 py-4">
+                          {subscription.payment_model === "school_paid" ? (
+                            <div>
+                              <p className="font-semibold text-slate-800">
+                                {formatMoney(subscription.agreed_school_amount)}
+                              </p>
+                              <p className="mt-1 text-xs text-slate-500">
+                                School subscription
+                              </p>
+                            </div>
+                          ) : subscription.payment_model === "student_paid" ? (
+                            <div>
+                              <p className="font-semibold text-slate-800">
+                                {formatMoney(subscription.agreed_student_amount)}
+                              </p>
+                              <p className="mt-1 text-xs text-slate-500">
+                                Per student / session
+                              </p>
+                            </div>
                           ) : (
-                            <>
-                              {subscription.status === "pending" && (
-                                <ActionButton
-                                  label="Approve"
-                                  color="emerald"
-                                  onClick={() =>
-                                    handleSubscriptionAction(
-                                      subscription,
-                                      "approve"
-                                    )
-                                  }
-                                />
-                              )}
-
-                              {["approved", "suspended"].includes(
-                                subscription.status
-                              ) && (
-                                <ActionButton
-                                  label="Activate"
-                                  color="blue"
-                                  onClick={() =>
-                                    handleSubscriptionAction(
-                                      subscription,
-                                      "activate"
-                                    )
-                                  }
-                                />
-                              )}
-
-                              {["approved", "active"].includes(
-                                subscription.status
-                              ) && (
-                                <ActionButton
-                                  label="Suspend"
-                                  color="amber"
-                                  onClick={() =>
-                                    handleSubscriptionAction(
-                                      subscription,
-                                      "suspend"
-                                    )
-                                  }
-                                />
-                              )}
-
-                              {!["cancelled", "expired"].includes(
-                                subscription.status
-                              ) && (
-                                <ActionButton
-                                  label="Cancel"
-                                  color="red"
-                                  onClick={() =>
-                                    handleSubscriptionAction(
-                                      subscription,
-                                      "cancel"
-                                    )
-                                  }
-                                />
-                              )}
-                            </>
+                            <span className="text-slate-500">No charge</span>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <span
+                            className={`text-xs font-semibold ${
+                              paymentStyles[subscription.payment_status] ??
+                              "text-slate-500"
+                            }`}
+                          >
+                            {formatLabel(subscription.payment_status)}
+                          </span>
+                          {subscription.payment_model === "school_paid" && (
+                            <p className="mt-1 text-xs text-slate-500">
+                              Paid: {formatMoney(subscription.amount_paid)}
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                              statusStyles[displayStatus] ??
+                              "border-slate-200 bg-slate-50 text-slate-600"
+                            }`}
+                          >
+                            {formatLabel(displayStatus)}
+                          </span>
+
+                          {subscription.payment_model === "free_trial" &&
+                            dates.trial_start_date && (
+                              <div className="mt-2 space-y-1 text-xs text-slate-500">
+                                <p>
+                                  {scheduled
+                                    ? "Starts: "
+                                    : "Trial starts: "}
+                                  {formatDate(dates.trial_start_date)}
+                                </p>
+                                {dates.trial_end_date && (
+                                  <p>
+                                    Ends: {formatDate(dates.trial_end_date)}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                          {scheduled && (
+                            <p className="mt-2 text-xs font-medium text-violet-700">
+                              Awaiting scheduled start date
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-4 text-slate-500">
+                          {formatDate(subscription.created_at)}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {workingId === subscription.id ? (
+                              <span className="inline-flex items-center gap-2 text-xs text-slate-500">
+                                <Loader2 size={15} className="animate-spin" />
+                                Processing
+                              </span>
+                            ) : (
+                              <>
+                                {subscription.status === "pending" && (
+                                  <ActionButton
+                                    label="Approve"
+                                    color="emerald"
+                                    onClick={() =>
+                                      handleSubscriptionAction(
+                                        subscription,
+                                        "approve"
+                                      )
+                                    }
+                                  />
+                                )}
+
+                                {["approved", "suspended"].includes(
+                                  subscription.status
+                                ) &&
+                                  !scheduled && (
+                                    <ActionButton
+                                      label="Activate"
+                                      color="blue"
+                                      onClick={() =>
+                                        handleSubscriptionAction(
+                                          subscription,
+                                          "activate"
+                                        )
+                                      }
+                                    />
+                                  )}
+
+                                {["approved", "active"].includes(
+                                  subscription.status
+                                ) && (
+                                  <ActionButton
+                                    label="Suspend"
+                                    color="amber"
+                                    onClick={() =>
+                                      handleSubscriptionAction(
+                                        subscription,
+                                        "suspend"
+                                      )
+                                    }
+                                  />
+                                )}
+
+                                {!["cancelled", "expired"].includes(
+                                  subscription.status
+                                ) && (
+                                  <ActionButton
+                                    label="Cancel"
+                                    color="red"
+                                    onClick={() =>
+                                      handleSubscriptionAction(
+                                        subscription,
+                                        "cancel"
+                                      )
+                                    }
+                                  />
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -840,7 +932,6 @@ export default function SubscriptionsClient({
               </select>
             </FormField>
 
-            {/* Automatically submit the model belonging to the selected plan. */}
             <input
               type="hidden"
               name="payment_model"
