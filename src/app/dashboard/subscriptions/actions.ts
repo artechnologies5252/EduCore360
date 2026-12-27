@@ -1,3 +1,4 @@
+
 "use server";
 
 import { revalidatePath } from "next/cache";
@@ -50,6 +51,7 @@ async function verifySuperAdmin() {
   }
 
   return {
+    supabase,
     admin,
     profileId: profile.id as string,
   };
@@ -480,6 +482,98 @@ export async function changeSchoolSubscriptionStatus(
     return {
       success: true,
       message: `Subscription ${newStatus.replaceAll("_", " ")} successfully.`,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      message:
+        error instanceof Error
+          ? error.message
+          : "An unexpected error occurred.",
+    };
+  }
+}
+
+/**
+ * Super Admin only:
+ * Records a student's cash payment and grants session access.
+ *
+ * The RPC is deliberately called through the authenticated Supabase
+ * client because the database function independently checks auth.uid()
+ * and is_super_admin(). Never call this RPC using the service-role client.
+ */
+export async function activateStudentCashPayment(
+  formData: FormData
+): Promise<SubscriptionActionResult> {
+  try {
+    const { supabase } = await verifySuperAdmin();
+
+    const schoolId = String(formData.get("school_id") ?? "").trim();
+    const studentId = String(formData.get("student_id") ?? "").trim();
+    const sessionId = String(formData.get("session_id") ?? "").trim();
+    const amount = validAmount(formData.get("amount"));
+    const receiptReference = String(
+      formData.get("cash_receipt_reference") ?? ""
+    ).trim();
+    const reason = String(formData.get("reason") ?? "").trim();
+
+    if (!schoolId || !studentId || !sessionId) {
+      return {
+        success: false,
+        message: "The school, student and academic session are required.",
+      };
+    }
+
+    if (!amount) {
+      return {
+        success: false,
+        message: "Enter a valid cash payment amount.",
+      };
+    }
+
+    if (receiptReference.length > 120) {
+      return {
+        success: false,
+        message: "The receipt reference must not exceed 120 characters.",
+      };
+    }
+
+    if (reason.length > 1000) {
+      return {
+        success: false,
+        message: "The payment reason must not exceed 1,000 characters.",
+      };
+    }
+
+    const { data: paymentId, error: activationError } = await supabase.rpc(
+      "admin_activate_student_cash_payment",
+      {
+        p_school_id: schoolId,
+        p_student_id: studentId,
+        p_session_id: sessionId,
+        p_amount: amount,
+        p_receipt_reference: receiptReference || null,
+        p_reason: reason || null,
+      }
+    );
+
+    if (activationError || !paymentId) {
+      console.error("Student cash activation error:", activationError);
+
+      return {
+        success: false,
+        message:
+          activationError?.message ||
+          "The cash payment could not be activated. Verify the subscription, student and payment details.",
+      };
+    }
+
+    refreshSubscriptionPages();
+
+    return {
+      success: true,
+      message:
+        "Cash payment recorded successfully. Student session access has been activated.",
     };
   } catch (error) {
     return {
