@@ -16,7 +16,16 @@ import {
   School,
 } from "lucide-react";
 
-export const navigation = [
+import type { LucideIcon } from "lucide-react";
+
+export type NavigationItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  roles: readonly string[];
+};
+
+export const navigation: NavigationItem[] = [
   {
     label: "Overview",
     href: "/dashboard",
@@ -177,7 +186,7 @@ export const navigation = [
     icon: Settings,
     roles: ["school_admin"],
   },
-] as const;
+];
 
 export const product = {
   name: "EduCore360",
