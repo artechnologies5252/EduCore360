@@ -18,6 +18,8 @@ import {
   RefreshCw,
   X,
   BookOpen,
+  School,
+  Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -45,6 +47,24 @@ type AcademicTerm = {
   created_at: string;
 };
 
+type SchoolClass = {
+  id: string;
+  school_id: string;
+  name: string;
+  level: string | null;
+  description: string | null;
+  created_at: string;
+};
+
+type ClassArm = {
+  id: string;
+  school_id: string;
+  class_id: string;
+  name: string;
+  capacity: number | null;
+  created_at: string;
+};
+
 type SessionForm = {
   name: string;
   start_date: string;
@@ -59,6 +79,18 @@ type TermForm = {
   end_date: string;
 };
 
+type ClassForm = {
+  name: string;
+  level: string;
+  description: string;
+};
+
+type ArmForm = {
+  class_id: string;
+  name: string;
+  capacity: string;
+};
+
 const emptySessionForm = (): SessionForm => ({
   name: "",
   start_date: "",
@@ -71,6 +103,18 @@ const emptyTermForm = (): TermForm => ({
   term_number: "1",
   start_date: "",
   end_date: "",
+});
+
+const emptyClassForm = (): ClassForm => ({
+  name: "",
+  level: "",
+  description: "",
+});
+
+const emptyArmForm = (): ArmForm => ({
+  class_id: "",
+  name: "",
+  capacity: "",
 });
 
 const formatDate = (value: string | null) =>
@@ -89,6 +133,8 @@ export default function AcademicsWorkspace({
 
   const [sessions, setSessions] = useState<AcademicSession[]>([]);
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [classArms, setClassArms] = useState<ClassArm[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,18 +144,26 @@ export default function AcademicsWorkspace({
 
   const [sessionModal, setSessionModal] = useState(false);
   const [termModal, setTermModal] = useState(false);
+  const [classModal, setClassModal] = useState(false);
+  const [armModal, setArmModal] = useState(false);
 
   const [editingSession, setEditingSession] =
     useState<AcademicSession | null>(null);
-
   const [editingTerm, setEditingTerm] =
     useState<AcademicTerm | null>(null);
+  const [editingClass, setEditingClass] =
+    useState<SchoolClass | null>(null);
+  const [editingArm, setEditingArm] =
+    useState<ClassArm | null>(null);
 
   const [sessionForm, setSessionForm] =
     useState<SessionForm>(emptySessionForm);
-
   const [termForm, setTermForm] =
     useState<TermForm>(emptyTermForm);
+  const [classForm, setClassForm] =
+    useState<ClassForm>(emptyClassForm);
+  const [armForm, setArmForm] =
+    useState<ArmForm>(emptyArmForm);
 
   const loadAcademicData = useCallback(async () => {
     if (!schoolId) {
@@ -120,7 +174,12 @@ export default function AcademicsWorkspace({
     setLoading(true);
     setError("");
 
-    const [sessionResult, termResult] = await Promise.all([
+    const [
+      sessionResult,
+      termResult,
+      classResult,
+      armResult,
+    ] = await Promise.all([
       supabase
         .from("academic_sessions")
         .select(
@@ -136,6 +195,22 @@ export default function AcademicsWorkspace({
         )
         .eq("school_id", schoolId)
         .order("term_number", { ascending: true }),
+
+      supabase
+        .from("classes")
+        .select(
+          "id, school_id, name, level, description, created_at"
+        )
+        .eq("school_id", schoolId)
+        .order("created_at", { ascending: true }),
+
+      supabase
+        .from("class_arms")
+        .select(
+          "id, school_id, class_id, name, capacity, created_at"
+        )
+        .eq("school_id", schoolId)
+        .order("created_at", { ascending: true }),
     ]);
 
     if (sessionResult.error) {
@@ -154,8 +229,26 @@ export default function AcademicsWorkspace({
       return;
     }
 
+    if (classResult.error) {
+      setError(
+        `Unable to load classes: ${classResult.error.message}`
+      );
+      setLoading(false);
+      return;
+    }
+
+    if (armResult.error) {
+      setError(
+        `Unable to load class arms: ${armResult.error.message}`
+      );
+      setLoading(false);
+      return;
+    }
+
     setSessions((sessionResult.data ?? []) as AcademicSession[]);
     setTerms((termResult.data ?? []) as AcademicTerm[]);
+    setClasses((classResult.data ?? []) as SchoolClass[]);
+    setClassArms((armResult.data ?? []) as ClassArm[]);
 
     setLoading(false);
   }, [schoolId, supabase]);
@@ -168,9 +261,30 @@ export default function AcademicsWorkspace({
     (session) => session.is_current
   );
 
-  const currentTerm = terms.find(
-    (term) => term.is_current
-  );
+  const termsBySession = useMemo(() => {
+    return sessions.map((session) => ({
+      session,
+      terms: terms.filter((term) => term.session_id === session.id),
+    }));
+  }, [sessions, terms]);
+
+  const armsByClass = useMemo(() => {
+    return classes.map((schoolClass) => ({
+      schoolClass,
+      arms: classArms.filter(
+        (arm) => arm.class_id === schoolClass.id
+      ),
+    }));
+  }, [classes, classArms]);
+
+  function getClassName(classId: string) {
+    return (
+      classes.find((schoolClass) => schoolClass.id === classId)?.name ??
+      "Unknown class"
+    );
+  }
+
+  // Academic sessions
 
   function openNewSession() {
     setEditingSession(null);
@@ -181,42 +295,13 @@ export default function AcademicsWorkspace({
 
   function openEditSession(session: AcademicSession) {
     setEditingSession(session);
-
     setSessionForm({
       name: session.name,
       start_date: session.start_date ?? "",
       end_date: session.end_date ?? "",
     });
-
     setError("");
     setSessionModal(true);
-  }
-
-  function openNewTerm() {
-    setEditingTerm(null);
-
-    setTermForm({
-      ...emptyTermForm(),
-      session_id: currentSession?.id ?? sessions[0]?.id ?? "",
-    });
-
-    setError("");
-    setTermModal(true);
-  }
-
-  function openEditTerm(term: AcademicTerm) {
-    setEditingTerm(term);
-
-    setTermForm({
-      session_id: term.session_id,
-      name: term.name,
-      term_number: String(term.term_number),
-      start_date: term.start_date,
-      end_date: term.end_date,
-    });
-
-    setError("");
-    setTermModal(true);
   }
 
   async function saveSession(event: FormEvent<HTMLFormElement>) {
@@ -282,6 +367,75 @@ export default function AcademicsWorkspace({
 
     await loadAcademicData();
     setSaving(false);
+  }
+
+  async function setCurrentSession(session: AcademicSession) {
+    if (!schoolId || !canManage || session.is_current) return;
+
+    setError("");
+    setNotice("");
+    setSaving(true);
+
+    const clearResult = await supabase
+      .from("academic_sessions")
+      .update({
+        is_current: false,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("school_id", schoolId);
+
+    if (clearResult.error) {
+      setError(clearResult.error.message);
+      setSaving(false);
+      return;
+    }
+
+    const updateResult = await supabase
+      .from("academic_sessions")
+      .update({
+        is_current: true,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", session.id)
+      .eq("school_id", schoolId);
+
+    if (updateResult.error) {
+      setError(
+        `The previous current session was cleared, but the new session could not be activated: ${updateResult.error.message}`
+      );
+      await loadAcademicData();
+      setSaving(false);
+      return;
+    }
+
+    setNotice(`${session.name} is now the current academic session.`);
+    await loadAcademicData();
+    setSaving(false);
+  }
+
+  // Academic terms
+
+  function openNewTerm() {
+    setEditingTerm(null);
+    setTermForm({
+      ...emptyTermForm(),
+      session_id: currentSession?.id ?? sessions[0]?.id ?? "",
+    });
+    setError("");
+    setTermModal(true);
+  }
+
+  function openEditTerm(term: AcademicTerm) {
+    setEditingTerm(term);
+    setTermForm({
+      session_id: term.session_id,
+      name: term.name,
+      term_number: String(term.term_number),
+      start_date: term.start_date,
+      end_date: term.end_date,
+    });
+    setError("");
+    setTermModal(true);
   }
 
   async function saveTerm(event: FormEvent<HTMLFormElement>) {
@@ -359,52 +513,6 @@ export default function AcademicsWorkspace({
     setSaving(false);
   }
 
-  async function setCurrentSession(session: AcademicSession) {
-    if (!schoolId || !canManage || session.is_current) return;
-
-    setError("");
-    setNotice("");
-
-    setSaving(true);
-
-    // Clear the previous current session before setting the new one.
-    const clearResult = await supabase
-      .from("academic_sessions")
-      .update({
-        is_current: false,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("school_id", schoolId);
-
-    if (clearResult.error) {
-      setError(clearResult.error.message);
-      setSaving(false);
-      return;
-    }
-
-    const updateResult = await supabase
-      .from("academic_sessions")
-      .update({
-        is_current: true,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", session.id)
-      .eq("school_id", schoolId);
-
-    if (updateResult.error) {
-      setError(
-        `The previous current session was cleared, but the new session could not be activated: ${updateResult.error.message}`
-      );
-      await loadAcademicData();
-      setSaving(false);
-      return;
-    }
-
-    setNotice(`${session.name} is now the current academic session.`);
-    await loadAcademicData();
-    setSaving(false);
-  }
-
   async function setCurrentTerm(term: AcademicTerm) {
     if (!schoolId || !canManage || term.is_current) return;
 
@@ -412,7 +520,6 @@ export default function AcademicsWorkspace({
     setNotice("");
     setSaving(true);
 
-    // Only one current term is allowed within a session.
     const clearResult = await supabase
       .from("academic_terms")
       .update({ is_current: false })
@@ -445,16 +552,171 @@ export default function AcademicsWorkspace({
     setSaving(false);
   }
 
-  function sessionName(sessionId: string) {
-    return sessions.find((session) => session.id === sessionId)?.name ?? "Unknown session";
+  // Classes
+
+  function openNewClass() {
+    setEditingClass(null);
+    setClassForm(emptyClassForm());
+    setError("");
+    setClassModal(true);
   }
 
-  const termsBySession = useMemo(() => {
-    return sessions.map((session) => ({
-      session,
-      terms: terms.filter((term) => term.session_id === session.id),
-    }));
-  }, [sessions, terms]);
+  function openEditClass(schoolClass: SchoolClass) {
+    setEditingClass(schoolClass);
+    setClassForm({
+      name: schoolClass.name,
+      level: schoolClass.level ?? "",
+      description: schoolClass.description ?? "",
+    });
+    setError("");
+    setClassModal(true);
+  }
+
+  async function saveClass(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!schoolId || !canManage) return;
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    const name = classForm.name.trim();
+
+    if (!name) {
+      setError("Enter a class name.");
+      setSaving(false);
+      return;
+    }
+
+    const payload = {
+      name,
+      level: classForm.level.trim() || null,
+      description: classForm.description.trim() || null,
+    };
+
+    const result = editingClass
+      ? await supabase
+          .from("classes")
+          .update(payload)
+          .eq("id", editingClass.id)
+          .eq("school_id", schoolId)
+      : await supabase
+          .from("classes")
+          .insert({
+            ...payload,
+            school_id: schoolId,
+          });
+
+    if (result.error) {
+      setError(result.error.message);
+      setSaving(false);
+      return;
+    }
+
+    setClassModal(false);
+    setNotice(
+      editingClass
+        ? "Class updated successfully."
+        : "Class created successfully."
+    );
+
+    await loadAcademicData();
+    setSaving(false);
+  }
+
+  // Class arms
+
+  function openNewArm(classId?: string) {
+    setEditingArm(null);
+    setArmForm({
+      ...emptyArmForm(),
+      class_id: classId ?? classes[0]?.id ?? "",
+    });
+    setError("");
+    setArmModal(true);
+  }
+
+  function openEditArm(arm: ClassArm) {
+    setEditingArm(arm);
+    setArmForm({
+      class_id: arm.class_id,
+      name: arm.name,
+      capacity: arm.capacity === null ? "" : String(arm.capacity),
+    });
+    setError("");
+    setArmModal(true);
+  }
+
+  async function saveArm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!schoolId || !canManage) return;
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    const name = armForm.name.trim();
+    const capacityText = armForm.capacity.trim();
+    const capacity = capacityText ? Number(capacityText) : null;
+
+    if (!armForm.class_id) {
+      setError("Select the parent class for this arm.");
+      setSaving(false);
+      return;
+    }
+
+    if (!name) {
+      setError("Enter a class arm name.");
+      setSaving(false);
+      return;
+    }
+
+    if (
+      capacity !== null &&
+      (!Number.isInteger(capacity) || capacity < 1)
+    ) {
+      setError("Capacity must be a positive whole number.");
+      setSaving(false);
+      return;
+    }
+
+    const payload = {
+      class_id: armForm.class_id,
+      name,
+      capacity,
+    };
+
+    const result = editingArm
+      ? await supabase
+          .from("class_arms")
+          .update(payload)
+          .eq("id", editingArm.id)
+          .eq("school_id", schoolId)
+      : await supabase
+          .from("class_arms")
+          .insert({
+            ...payload,
+            school_id: schoolId,
+          });
+
+    if (result.error) {
+      setError(result.error.message);
+      setSaving(false);
+      return;
+    }
+
+    setArmModal(false);
+    setNotice(
+      editingArm
+        ? "Class arm updated successfully."
+        : "Class arm created successfully."
+    );
+
+    await loadAcademicData();
+    setSaving(false);
+  }
 
   if (!schoolId) {
     return (
@@ -482,8 +744,8 @@ export default function AcademicsWorkspace({
             Classes & Subjects
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Manage academic sessions and terms. Classes, class arms,
-            subjects and class-subject assignments will be configured
+            Manage academic sessions, terms, classes and class arms.
+            Subjects and class-subject assignments will be configured
             in the next stage.
           </p>
         </div>
@@ -508,26 +770,32 @@ export default function AcademicsWorkspace({
         />
       )}
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* Summary cards */}
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Academic sessions"
           value={sessions.length}
           icon={<CalendarDays size={19} />}
         />
-
         <StatCard
           label="Academic terms"
           value={terms.length}
           icon={<BookOpen size={19} />}
         />
-
         <StatCard
-          label="Current session"
-          value={currentSession?.name ?? "Not set"}
-          icon={<Check size={19} />}
-          isText
+          label="Classes"
+          value={classes.length}
+          icon={<School size={19} />}
+        />
+        <StatCard
+          label="Class arms"
+          value={classArms.length}
+          icon={<Users size={19} />}
         />
       </div>
+
+      {/* Academic sessions */}
 
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
         <div className="flex flex-col gap-3 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -568,7 +836,6 @@ export default function AcademicsWorkspace({
                   <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-
               <tbody className="divide-y divide-line">
                 {sessions.map((session) => (
                   <tr key={session.id} className="hover:bg-[#fafcfb]">
@@ -580,21 +847,17 @@ export default function AcademicsWorkspace({
                         </span>
                       )}
                     </td>
-
                     <td className="px-5 py-4 text-muted">
                       {formatDate(session.start_date)}
                     </td>
-
                     <td className="px-5 py-4 text-muted">
                       {formatDate(session.end_date)}
                     </td>
-
                     <td className="px-5 py-4">
                       <span className="capitalize text-muted">
                         {session.status || "—"}
                       </span>
                     </td>
-
                     <td className="px-5 py-4">
                       <div className="flex justify-end gap-2">
                         {canManage && (
@@ -608,7 +871,6 @@ export default function AcademicsWorkspace({
                                 Set current
                               </button>
                             )}
-
                             <button
                               onClick={() => openEditSession(session)}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
@@ -627,6 +889,8 @@ export default function AcademicsWorkspace({
           </div>
         )}
       </section>
+
+      {/* Academic terms */}
 
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
         <div className="flex flex-col gap-3 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -690,7 +954,6 @@ export default function AcademicsWorkspace({
                           <th className="px-3 py-2 text-right">Actions</th>
                         </tr>
                       </thead>
-
                       <tbody className="divide-y divide-line">
                         {sessionTerms.map((term) => (
                           <tr key={term.id}>
@@ -700,15 +963,12 @@ export default function AcademicsWorkspace({
                                 #{term.term_number}
                               </span>
                             </td>
-
                             <td className="px-3 py-3 text-muted">
                               {formatDate(term.start_date)}
                             </td>
-
                             <td className="px-3 py-3 text-muted">
                               {formatDate(term.end_date)}
                             </td>
-
                             <td className="px-3 py-3">
                               {term.is_current ? (
                                 <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
@@ -720,7 +980,6 @@ export default function AcademicsWorkspace({
                                 </span>
                               )}
                             </td>
-
                             <td className="px-3 py-3">
                               <div className="flex justify-end gap-2">
                                 {canManage && (
@@ -734,7 +993,6 @@ export default function AcademicsWorkspace({
                                         Set current
                                       </button>
                                     )}
-
                                     <button
                                       onClick={() => openEditTerm(term)}
                                       className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
@@ -757,6 +1015,125 @@ export default function AcademicsWorkspace({
           </div>
         )}
       </section>
+
+      {/* Classes and class arms */}
+
+      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
+        <div className="flex flex-col gap-3 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold">Classes and class arms</h2>
+            <p className="mt-1 text-xs text-muted">
+              Create the classes your school operates and organise them into arms.
+            </p>
+          </div>
+
+          {canManage && (
+            <button
+              onClick={openNewClass}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90"
+            >
+              <Plus size={17} />
+              Add class
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <Loading />
+        ) : classes.length === 0 ? (
+          <EmptyState
+            title="No classes configured"
+            description="Create your first class, such as JSS 1, JSS 2 or SS 1. You can then add arms under each class."
+          />
+        ) : (
+          <div className="divide-y divide-line">
+            {armsByClass.map(({ schoolClass, arms }) => (
+              <div key={schoolClass.id} className="p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h3 className="font-semibold">{schoolClass.name}</h3>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                      {schoolClass.level && (
+                        <span>Level: {schoolClass.level}</span>
+                      )}
+                      <span>
+                        {arms.length} {arms.length === 1 ? "arm" : "arms"}
+                      </span>
+                    </div>
+                    {schoolClass.description && (
+                      <p className="mt-2 text-sm text-muted">
+                        {schoolClass.description}
+                      </p>
+                    )}
+                  </div>
+
+                  {canManage && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => openNewArm(schoolClass.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                      >
+                        <Plus size={14} />
+                        Add arm
+                      </button>
+                      <button
+                        onClick={() => openEditClass(schoolClass)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                      >
+                        <Edit2 size={14} />
+                        Edit class
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {arms.length === 0 ? (
+                  <p className="mt-4 rounded-xl bg-canvas p-4 text-sm text-muted">
+                    No arms have been created for this class yet.
+                  </p>
+                ) : (
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full min-w-[500px] text-left text-sm">
+                      <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
+                        <tr>
+                          <th className="px-4 py-3">Arm</th>
+                          <th className="px-4 py-3">Capacity</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {arms.map((arm) => (
+                          <tr key={arm.id}>
+                            <td className="px-4 py-3 font-medium">
+                              {schoolClass.name} – {arm.name}
+                            </td>
+                            <td className="px-4 py-3 text-muted">
+                              {arm.capacity ?? "Not set"}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              {canManage && (
+                                <button
+                                  onClick={() => openEditArm(arm)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                                >
+                                  <Edit2 size={14} />
+                                  Edit
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Session modal */}
 
       {sessionModal && (
         <Modal
@@ -795,7 +1172,6 @@ export default function AcademicsWorkspace({
                   className="form-input"
                 />
               </Field>
-
               <Field label="End date">
                 <input
                   type="date"
@@ -824,6 +1200,8 @@ export default function AcademicsWorkspace({
           </form>
         </Modal>
       )}
+
+      {/* Term modal */}
 
       {termModal && (
         <Modal
@@ -933,6 +1311,141 @@ export default function AcademicsWorkspace({
           </form>
         </Modal>
       )}
+
+      {/* Class modal */}
+
+      {classModal && (
+        <Modal
+          title={editingClass ? "Edit class" : "Add class"}
+          description="Create a class offered by your school."
+          saving={saving}
+          onClose={() => setClassModal(false)}
+        >
+          <form onSubmit={saveClass} className="space-y-4">
+            <Field label="Class name" required>
+              <input
+                required
+                value={classForm.name}
+                onChange={(event) =>
+                  setClassForm({
+                    ...classForm,
+                    name: event.target.value,
+                  })
+                }
+                placeholder="e.g. JSS 1"
+                className="form-input"
+              />
+            </Field>
+
+            <Field label="Level">
+              <input
+                value={classForm.level}
+                onChange={(event) =>
+                  setClassForm({
+                    ...classForm,
+                    level: event.target.value,
+                  })
+                }
+                placeholder="e.g. Junior Secondary"
+                className="form-input"
+              />
+            </Field>
+
+            <Field label="Description">
+              <textarea
+                rows={3}
+                value={classForm.description}
+                onChange={(event) =>
+                  setClassForm({
+                    ...classForm,
+                    description: event.target.value,
+                  })
+                }
+                placeholder="Optional description"
+                className="form-input"
+              />
+            </Field>
+
+            <ModalActions
+              saving={saving}
+              submitLabel={editingClass ? "Save changes" : "Create class"}
+              onCancel={() => setClassModal(false)}
+            />
+          </form>
+        </Modal>
+      )}
+
+      {/* Class arm modal */}
+
+      {armModal && (
+        <Modal
+          title={editingArm ? "Edit class arm" : "Add class arm"}
+          description="Create an arm under one of your school's classes."
+          saving={saving}
+          onClose={() => setArmModal(false)}
+        >
+          <form onSubmit={saveArm} className="space-y-4">
+            <Field label="Parent class" required>
+              <select
+                required
+                value={armForm.class_id}
+                onChange={(event) =>
+                  setArmForm({
+                    ...armForm,
+                    class_id: event.target.value,
+                  })
+                }
+                className="form-input"
+              >
+                <option value="">Select class</option>
+                {classes.map((schoolClass) => (
+                  <option key={schoolClass.id} value={schoolClass.id}>
+                    {schoolClass.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="Arm name" required>
+              <input
+                required
+                value={armForm.name}
+                onChange={(event) =>
+                  setArmForm({
+                    ...armForm,
+                    name: event.target.value,
+                  })
+                }
+                placeholder="e.g. A"
+                className="form-input"
+              />
+            </Field>
+
+            <Field label="Student capacity">
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={armForm.capacity}
+                onChange={(event) =>
+                  setArmForm({
+                    ...armForm,
+                    capacity: event.target.value,
+                  })
+                }
+                placeholder="Optional maximum number of students"
+                className="form-input"
+              />
+            </Field>
+
+            <ModalActions
+              saving={saving}
+              submitLabel={editingArm ? "Save changes" : "Create arm"}
+              onCancel={() => setArmModal(false)}
+            />
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -941,12 +1454,10 @@ function StatCard({
   label,
   value,
   icon,
-  isText = false,
 }: {
   label: string;
   value: number | string;
   icon: React.ReactNode;
-  isText?: boolean;
 }) {
   return (
     <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
@@ -956,7 +1467,7 @@ function StatCard({
           {icon}
         </span>
       </div>
-      <p className={`mt-3 font-semibold tracking-tight ${isText ? "text-xl" : "text-3xl"}`}>
+      <p className="mt-3 text-3xl font-semibold tracking-tight">
         {typeof value === "number" ? value.toLocaleString() : value}
       </p>
     </div>
