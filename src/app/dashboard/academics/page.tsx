@@ -1,25 +1,22 @@
-
-import ModulePage from "@/components/dashboard/module-page";
+import AcademicsWorkspace from "@/components/academics/academics-workspace";
 import { requireSchoolWorkspaceRole } from "@/lib/auth/require-user-context";
 
 export default async function Page() {
-  await requireSchoolWorkspaceRole([
+  const context = await requireSchoolWorkspaceRole([
     "school_admin",
     "principal",
     "vice_principal",
     "teacher",
   ]);
 
+  const canManage = context.roleNames.some((role) =>
+    ["school_admin", "principal"].includes(role)
+  );
+
   return (
-    <ModulePage
-      title="Classes & Subjects"
-      description="Configure academic sessions, terms, classes, arms and subjects."
-      capabilities={[
-        "Academic sessions and terms",
-        "Classes and class arms",
-        "Subject catalogue",
-        "Class-subject mapping",
-      ]}
+    <AcademicsWorkspace
+      schoolId={context.schoolId}
+      canManage={canManage}
     />
   );
 }
