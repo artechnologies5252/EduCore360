@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -20,7 +20,11 @@ import {
 import { navigation, product } from "@/lib/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-type UserRole = "super_admin" | "school_admin" | "other";
+type SidebarProps = {
+  roleNames: string[];
+  isSuperAdmin: boolean;
+  schoolId: string | null;
+};
 
 const platformNavigation = [
   {
@@ -65,132 +69,51 @@ const platformNavigation = [
   },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({
+  roleNames,
+  isSuperAdmin,
+  schoolId,
+}: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
 
-  const [role, setRole] = useState<UserRole | null>(null);
-  const [roleNames, setRoleNames] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
 
-  useEffect(() => {
-    let mounted = true;
+  const normalizedRoles = roleNames.map((role) =>
+    role.toLowerCase()
+  );
 
-    async function loadRole() {
-      try {
-        const supabase = createClient();
+  const workspaceNavigation = navigation.filter((item) =>
+    item.roles.some((role) => normalizedRoles.includes(role))
+  );
 
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
+  // School administrators retain access to their school audit logs.
+  if (
+    !isSuperAdmin &&
+    normalizedRoles.includes("school_admin")
+  ) {
+    workspaceNavigation.push({
+      label: "Audit Logs",
+      href: "/dashboard/audit-logs",
+      icon: ClipboardList,
+      roles: ["school_admin"],
+    });
+  }
 
-        if (authError || !user) {
-          router.replace("/login");
-          return;
-        }
-
-        // Primary check: use the existing database security function.
-        const {
-          data: superAdminResult,
-          error: superAdminError,
-        } = await supabase.rpc("is_super_admin");
-
-        if (!superAdminError && superAdminResult === true) {
-          if (mounted) {
-            setRole("super_admin");
-            setRoleNames(["super_admin"]);
-          }
-          return;
-        }
-
-        // If not Super Admin, retrieve the user's other role assignments.
-        const { data: profile, error: profileError } = await supabase
-          .from("user_profiles")
-          .select("id")
-          .eq("auth_user_id", user.id)
-          .maybeSingle();
-
-        if (profileError || !profile) {
-          throw new Error(
-            superAdminError
-              ? `Role verification failed: ${superAdminError.message}`
-              : "Unable to load user profile or verify Super Admin access."
-          );
-        }
-
-        const { data: assignments, error: assignmentError } =
-          await supabase
-            .from("user_roles")
-            .select("role_id")
-            .eq("user_id", profile.id);
-
-        if (assignmentError) {
-          throw new Error(
-            `Unable to load user roles: ${assignmentError.message}`
-          );
-        }
-
-        const roleIds = (assignments ?? []).map(
-          (assignment) => assignment.role_id
-        );
-
-        const { data: roles, error: rolesError } =
-          roleIds.length > 0
-            ? await supabase
-                .from("roles")
-                .select("name")
-                .in("id", roleIds)
-            : { data: [], error: null };
-
-        if (rolesError) {
-          throw new Error(
-            `Unable to verify user roles: ${rolesError.message}`
-          );
-        }
-
-        const names = (roles ?? []).map((item) =>
-          String(item.name).toLowerCase()
-        );
-
-        const detectedRole: UserRole = names.includes("super_admin")
-          ? "super_admin"
-          : names.includes("school_admin")
-            ? "school_admin"
-            : "other";
-
-        if (mounted) {
-          setRole(detectedRole);
-          setRoleNames(names);
-        }
-      } catch (error) {
-        console.error("Sidebar role loading error:", error);
-
-        if (mounted) {
-          setRole("other");
-          setRoleNames([]);
-        }
-      } finally {
-        if (mounted) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadRole();
-
-    return () => {
-      mounted = false;
-    };
-  }, [router]);
+  const visibleNavigation = isSuperAdmin
+    ? platformNavigation
+    : workspaceNavigation;
 
   async function signOut() {
     setSigningOut(true);
 
     try {
       const supabase = createClient();
-      await supabase.auth.signOut();
+      const { error } = await supabase.auth.signOut();
+
+      if (error) {
+        throw error;
+      }
 
       router.replace("/login");
       router.refresh();
@@ -199,29 +122,6 @@ export default function Sidebar() {
       setSigningOut(false);
     }
   }
-
-  const isSuperAdmin = role === "super_admin";
-
-  const workspaceNavigation = [
-    ...navigation.filter(
-      (item) =>
-        item.href !== "/dashboard/finance" ||
-        roleNames.includes("bursar")
-    ),
-    ...(role === "school_admin"
-      ? [
-          {
-            label: "Audit Logs",
-            href: "/dashboard/audit-logs",
-            icon: ClipboardList,
-          },
-        ]
-      : []),
-  ];
-
-  const visibleNavigation = isSuperAdmin
-    ? platformNavigation
-    : workspaceNavigation;
 
   return (
     <aside className="flex h-full w-72 flex-col border-r border-line bg-white">
@@ -237,38 +137,34 @@ export default function Sidebar() {
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5">
         <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[.18em] text-muted">
-          {isSuperAdmin ? "Platform Administration" : "Workspace"}
+          {isSuperAdmin
+            ? "Platform Administration"
+            : "School Workspace"}
         </p>
 
-        {loading ? (
-          <p className="px-3 py-4 text-xs text-muted">
-            Loading workspace...
-          </p>
-        ) : (
-          visibleNavigation.map((item) => {
-            const active =
-              pathname === item.href ||
-              (item.href !== "/dashboard" &&
-                pathname.startsWith(item.href + "/"));
+        {visibleNavigation.map((item) => {
+          const active =
+            pathname === item.href ||
+            (item.href !== "/dashboard" &&
+              pathname.startsWith(item.href + "/"));
 
-            const Icon = item.icon;
+          const Icon = item.icon;
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
-                  active
-                    ? "bg-brand-soft font-semibold text-brand-dark"
-                    : "text-slate-600 hover:bg-canvas hover:text-ink"
-                }`}
-              >
-                <Icon size={18} strokeWidth={1.8} />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })
-        )}
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
+                active
+                  ? "bg-brand-soft font-semibold text-brand-dark"
+                  : "text-slate-600 hover:bg-canvas hover:text-ink"
+              }`}
+            >
+              <Icon size={18} strokeWidth={1.8} />
+              <span>{item.label}</span>
+            </Link>
+          );
+        })}
       </nav>
 
       <div className="border-t border-line p-3">
