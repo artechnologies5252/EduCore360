@@ -75,3 +75,26 @@ export async function requireSchoolRole(
 
   return context;
 }
+
+/**
+ * Authorization for routes inside an individual school's workspace.
+ * Platform Super Admin accounts have no school_id and must not enter
+ * a school workspace without a future explicit school-context mechanism.
+ */
+export async function requireSchoolWorkspaceRole(
+  allowedRoles: string[]
+): Promise<UserContext> {
+  const context = await requireUserContext();
+
+  if (
+    context.isSuperAdmin ||
+    !context.schoolId ||
+    !allowedRoles.some((role) =>
+      context.roleNames.includes(role.toLowerCase())
+    )
+  ) {
+    redirect("/dashboard");
+  }
+
+  return context;
+}
