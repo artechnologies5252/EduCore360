@@ -3,7 +3,6 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 
 export type SchoolRegistrationResult = {
   success: boolean;
@@ -16,6 +15,7 @@ export async function registerSchool(
   try {
     // 1. Verify the authenticated user.
     const supabase = await createClient();
+
     const {
       data: { user },
       error: authError,
@@ -28,22 +28,13 @@ export async function registerSchool(
       };
     }
 
-    // 2. Verify super administrator privileges.
-    const { data: isSuperAdmin, error: roleError } =
-      await supabase.rpc("is_super_admin");
-
-    if (roleError || isSuperAdmin !== true) {
-      return {
-        success: false,
-        message: "You are not authorized to register schools.",
-      };
-    }
-
-    // 3. Validate submitted information.
+    // 2. Validate submitted information.
     const name = String(formData.get("name") || "").trim();
+
     const code = String(formData.get("code") || "")
       .trim()
       .toUpperCase();
+
     const email = String(formData.get("email") || "").trim();
     const phone = String(formData.get("phone") || "").trim();
     const address = String(formData.get("address") || "").trim();
@@ -76,27 +67,45 @@ export async function registerSchool(
       };
     }
 
-    // 4. Insert using the server-only admin client.
-    const admin = createAdminClient();
+    // 3. Register through the authenticated database RPC.
+    // The RPC verifies Super Admin privileges inside PostgreSQL.
+    const { error: registrationError } = await supabase.rpc(
+      "register_school_as_super_admin",
+      {
+        p_name: name,
+        p_code: code,
+        p_email: email || null,
+        p_phone: phone || null,
+        p_address: address || null,
+      }
+    );
 
-    const { error: insertError } = await admin
-      .from("schools")
-      .insert({
-        name,
-        code,
-        email: email || null,
-        phone: phone || null,
-        address: address || null,
-        status: "active",
-      });
-
-    if (insertError) {
-      if (insertError.code === "23505") {
+    if (registrationError) {
+      if (registrationError.code === "23505") {
         return {
           success: false,
           message: "This school code is already registered.",
         };
       }
+
+      if (registrationError.code === "42501") {
+        return {
+          success: false,
+          message: "You are not authorized to register schools.",
+        };
+      }
+
+      if (registrationError.code === "22023") {
+        return {
+          success: false,
+          message: registrationError.message,
+        };
+      }
+
+      console.error(
+        "School registration error:",
+        registrationError
+      );
 
       return {
         success: false,
@@ -104,6 +113,7 @@ export async function registerSchool(
       };
     }
 
+    // 4. Refresh school administration pages.
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/schools");
 
@@ -111,7 +121,9 @@ export async function registerSchool(
       success: true,
       message: "School registered successfully.",
     };
-  } catch {
+  } catch (error) {
+    console.error("Unexpected school registration error:", error);
+
     return {
       success: false,
       message: "An unexpected error occurred. Please try again.",
