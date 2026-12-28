@@ -17,7 +17,12 @@ import {
   ClipboardList,
 } from "lucide-react";
 
-import { navigation, product } from "@/lib/navigation";
+import {
+  navigation,
+  product,
+  type NavigationItem,
+} from "@/lib/navigation";
+
 import { createClient } from "@/lib/supabase/client";
 
 type SidebarProps = {
@@ -26,46 +31,54 @@ type SidebarProps = {
   schoolId: string | null;
 };
 
-const platformNavigation = [
+const platformNavigation: NavigationItem[] = [
   {
     label: "Overview",
     href: "/dashboard",
     icon: LayoutDashboard,
+    roles: ["super_admin"],
   },
   {
     label: "Schools",
     href: "/dashboard/schools",
     icon: Building2,
+    roles: ["super_admin"],
   },
   {
     label: "School Administrators",
     href: "/dashboard/school-administrators",
     icon: Users,
+    roles: ["super_admin"],
   },
   {
     label: "Users & Roles",
     href: "/dashboard/users-roles",
     icon: ShieldCheck,
+    roles: ["super_admin"],
   },
   {
     label: "Subscription Plans",
     href: "/dashboard/subscriptions",
     icon: CreditCard,
+    roles: ["super_admin"],
   },
   {
     label: "Payments & Billing",
     href: "/dashboard/billing",
     icon: Receipt,
+    roles: ["super_admin"],
   },
   {
     label: "Audit Logs",
     href: "/dashboard/audit-logs",
     icon: ClipboardList,
+    roles: ["super_admin"],
   },
   {
     label: "Platform Settings",
     href: "/dashboard/platform-settings",
     icon: Settings,
+    roles: ["super_admin"],
   },
 ];
 
@@ -83,13 +96,16 @@ export default function Sidebar({
     role.toLowerCase()
   );
 
-  const workspaceNavigation = navigation.filter((item) =>
-    item.roles.some((role) => normalizedRoles.includes(role))
+  const workspaceNavigation: NavigationItem[] = navigation.filter(
+    (item) =>
+      item.roles.some((role) =>
+        normalizedRoles.includes(role.toLowerCase())
+      )
   );
 
-  // School administrators retain access to their school audit logs.
   if (
     !isSuperAdmin &&
+    schoolId &&
     normalizedRoles.includes("school_admin")
   ) {
     workspaceNavigation.push({
