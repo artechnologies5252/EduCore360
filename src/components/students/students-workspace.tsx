@@ -44,10 +44,21 @@ type Student = {
   updated_at: string;
 };
 
-type Option = {
+type SessionOption = {
   id: string;
   name: string;
-  is_current?: boolean;
+  is_current: boolean;
+};
+
+type ClassOption = {
+  id: string;
+  name: string;
+};
+
+type ClassArmOption = {
+  id: string;
+  name: string;
+  class_id: string;
 };
 
 type StudentForm = {
@@ -112,12 +123,14 @@ export default function StudentsWorkspace({
   const supabase = useMemo(() => createClient(), []);
 
   const [students, setStudents] = useState<Student[]>([]);
-  const [sessions, setSessions] = useState<Option[]>([]);
-  const [classes, setClasses] = useState<Option[]>([]);
-  const [arms, setArms] = useState<Option[]>([]);
+  const [sessions, setSessions] = useState<SessionOption[]>([]);
+  const [classes, setClasses] = useState<ClassOption[]>([]);
+  const [arms, setArms] = useState<ClassArmOption[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [optionsLoading, setOptionsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -128,12 +141,13 @@ export default function StudentsWorkspace({
   const [editing, setEditing] = useState<Student | null>(null);
   const [form, setForm] = useState<StudentForm>(emptyForm);
 
+  // Only show arms belonging to the currently selected class.
   const selectedClassArms = useMemo(
-    () => arms.filter((arm) => {
-      // Arms are loaded with their class association below.
-      return true;
-    }),
-    [arms]
+    () =>
+      arms.filter(
+        (arm) => arm.class_id === form.class_id
+      ),
+    [arms, form.class_id]
   );
 
   const loadStudents = useCallback(async () => {
@@ -165,31 +179,37 @@ export default function StudentsWorkspace({
   const loadAcademicOptions = useCallback(async () => {
     if (!schoolId) return;
 
-    const [sessionResult, classResult, armResult] =
-      await Promise.all([
-        supabase
-          .from("academic_sessions")
-          .select("id, name, is_current")
-          .eq("school_id", schoolId)
-          .order("name", { ascending: false }),
+    setOptionsLoading(true);
 
-        supabase
-          .from("classes")
-          .select("id, name")
-          .eq("school_id", schoolId)
-          .order("name"),
+    const [
+      sessionResult,
+      classResult,
+      armResult,
+    ] = await Promise.all([
+      supabase
+        .from("academic_sessions")
+        .select("id, name, is_current")
+        .eq("school_id", schoolId)
+        .order("name", { ascending: false }),
 
-        supabase
-          .from("class_arms")
-          .select("id, name, class_id")
-          .eq("school_id", schoolId)
-          .order("name"),
-      ]);
+      supabase
+        .from("classes")
+        .select("id, name")
+        .eq("school_id", schoolId)
+        .order("name", { ascending: true }),
+
+      supabase
+        .from("class_arms")
+        .select("id, name, class_id")
+        .eq("school_id", schoolId)
+        .order("name", { ascending: true }),
+    ]);
 
     if (sessionResult.error) {
       setError(
         `Unable to load academic sessions: ${sessionResult.error.message}`
       );
+      setOptionsLoading(false);
       return;
     }
 
@@ -197,6 +217,7 @@ export default function StudentsWorkspace({
       setError(
         `Unable to load classes: ${classResult.error.message}`
       );
+      setOptionsLoading(false);
       return;
     }
 
@@ -204,21 +225,17 @@ export default function StudentsWorkspace({
       setError(
         `Unable to load class arms: ${armResult.error.message}`
       );
+      setOptionsLoading(false);
       return;
     }
 
-    const sessionOptions = (sessionResult.data ?? []) as Option[];
+    const sessionOptions = (sessionResult.data ?? []) as SessionOption[];
+    const classOptions = (classResult.data ?? []) as ClassOption[];
+    const armOptions = (armResult.data ?? []) as ClassArmOption[];
 
     setSessions(sessionOptions);
-    setClasses((classResult.data ?? []) as Option[]);
-
-    setArms(
-      (armResult.data ?? []).map((arm: any) => ({
-        id: arm.id,
-        name: arm.name,
-        class_id: arm.class_id,
-      })) as any
-    );
+    setClasses(classOptions);
+    setArms(armOptions);
 
     const current = sessionOptions.find(
       (session) => session.is_current
@@ -233,6 +250,8 @@ export default function StudentsWorkspace({
           ? sessionOptions[0].id
           : ""),
     }));
+
+    setOptionsLoading(false);
   }, [schoolId, supabase]);
 
   useEffect(() => {
@@ -304,6 +323,14 @@ export default function StudentsWorkspace({
     setModalOpen(true);
   }
 
+  function handleClassChange(classId: string) {
+    setForm((previous) => ({
+      ...previous,
+      class_id: classId,
+      class_arm_id: "",
+    }));
+  }
+
   async function saveStudent(
     event: FormEvent<HTMLFormElement>
   ) {
@@ -324,7 +351,7 @@ export default function StudentsWorkspace({
         return;
       }
 
-      const classArmsForSelection = (arms as any[]).filter(
+      const classArmsForSelection = arms.filter(
         (arm) => arm.class_id === form.class_id
       );
 
@@ -332,8 +359,19 @@ export default function StudentsWorkspace({
         classArmsForSelection.length > 0 &&
         !form.class_arm_id
       ) {
+        setError("Select a class arm for this class.");
+        setSaving(false);
+        return;
+      }
+
+      if (
+        form.class_arm_id &&
+        !classArmsForSelection.some(
+          (arm) => arm.id === form.class_arm_id
+        )
+      ) {
         setError(
-          "Select a class arm for this class."
+          "The selected class arm does not belong to the selected class. Please select the class arm again."
         );
         setSaving(false);
         return;
@@ -599,33 +637,18 @@ export default function StudentsWorkspace({
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">
-                    Student
-                  </th>
-                  <th className="px-5 py-3 font-semibold">
-                    Permanent Portal ID
-                  </th>
-                  <th className="px-5 py-3 font-semibold">
-                    Contact
-                  </th>
-                  <th className="px-5 py-3 font-semibold">
-                    Admission date
-                  </th>
-                  <th className="px-5 py-3 font-semibold">
-                    Status
-                  </th>
-                  <th className="px-5 py-3 text-right font-semibold">
-                    Actions
-                  </th>
+                  <th className="px-5 py-3 font-semibold">Student</th>
+                  <th className="px-5 py-3 font-semibold">Permanent Portal ID</th>
+                  <th className="px-5 py-3 font-semibold">Contact</th>
+                  <th className="px-5 py-3 font-semibold">Admission date</th>
+                  <th className="px-5 py-3 font-semibold">Status</th>
+                  <th className="px-5 py-3 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-line">
                 {filtered.map((student) => (
-                  <tr
-                    key={student.id}
-                    className="hover:bg-[#fafcfb]"
-                  >
+                  <tr key={student.id} className="hover:bg-[#fafcfb]">
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-semibold uppercase text-brand">
@@ -633,12 +656,9 @@ export default function StudentsWorkspace({
                           {student.last_name[0]}
                         </div>
                         <div>
-                          <p className="font-semibold">
-                            {fullName(student)}
-                          </p>
+                          <p className="font-semibold">{fullName(student)}</p>
                           <p className="mt-0.5 text-xs capitalize text-muted">
-                            {student.gender ||
-                              "Gender not specified"}
+                            {student.gender || "Gender not specified"}
                           </p>
                         </div>
                       </div>
@@ -687,18 +707,12 @@ export default function StudentsWorkspace({
                               aria-label={`Change status for ${fullName(student)}`}
                               value={student.status}
                               onChange={(event) =>
-                                void changeStatus(
-                                  student,
-                                  event.target.value
-                                )
+                                void changeStatus(student, event.target.value)
                               }
                               className="max-w-32 rounded-lg border border-line bg-white px-2 py-2 text-xs"
                             >
                               {STATUSES.map((status) => (
-                                <option
-                                  key={status}
-                                  value={status}
-                                >
+                                <option key={status} value={status}>
                                   {labelStatus(status)}
                                 </option>
                               ))}
@@ -736,9 +750,7 @@ export default function StudentsWorkspace({
             <div className="flex items-start justify-between border-b border-line p-5">
               <div>
                 <h2 className="text-xl font-semibold">
-                  {editing
-                    ? "Edit student record"
-                    : "Register a student"}
+                  {editing ? "Edit student record" : "Register a student"}
                 </h2>
                 <p className="mt-1 text-sm text-muted">
                   {editing
@@ -748,6 +760,7 @@ export default function StudentsWorkspace({
               </div>
 
               <button
+                type="button"
                 onClick={() => setModalOpen(false)}
                 disabled={saving}
                 className="rounded-lg p-2 text-muted hover:bg-canvas"
@@ -756,19 +769,13 @@ export default function StudentsWorkspace({
               </button>
             </div>
 
-            <form
-              onSubmit={saveStudent}
-              className="space-y-5 p-5"
-            >
+            <form onSubmit={saveStudent} className="space-y-5 p-5">
               {!editing && (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-                  <p className="font-semibold">
-                    Automatic Portal ID
-                  </p>
+                  <p className="font-semibold">Automatic Portal ID</p>
                   <p className="mt-1">
-                    A permanent ID will be generated when
-                    registration is saved. You do not need to
-                    enter an admission number.
+                    A permanent ID will be generated when registration is saved.
+                    You do not need to enter an admission number.
                   </p>
                 </div>
               )}
@@ -779,10 +786,7 @@ export default function StudentsWorkspace({
                     required
                     value={form.first_name}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        first_name: event.target.value,
-                      })
+                      setForm({ ...form, first_name: event.target.value })
                     }
                     className="form-input"
                   />
@@ -793,10 +797,7 @@ export default function StudentsWorkspace({
                     required
                     value={form.last_name}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        last_name: event.target.value,
-                      })
+                      setForm({ ...form, last_name: event.target.value })
                     }
                     className="form-input"
                   />
@@ -806,10 +807,7 @@ export default function StudentsWorkspace({
                   <input
                     value={form.middle_name}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        middle_name: event.target.value,
-                      })
+                      setForm({ ...form, middle_name: event.target.value })
                     }
                     className="form-input"
                   />
@@ -819,10 +817,7 @@ export default function StudentsWorkspace({
                   <select
                     value={form.gender}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        gender: event.target.value,
-                      })
+                      setForm({ ...form, gender: event.target.value })
                     }
                     className="form-input"
                   >
@@ -838,10 +833,7 @@ export default function StudentsWorkspace({
                     type="date"
                     value={form.date_of_birth}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        date_of_birth: event.target.value,
-                      })
+                      setForm({ ...form, date_of_birth: event.target.value })
                     }
                     className="form-input"
                   />
@@ -853,10 +845,7 @@ export default function StudentsWorkspace({
                     type="date"
                     value={form.admission_date}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        admission_date: event.target.value,
-                      })
+                      setForm({ ...form, admission_date: event.target.value })
                     }
                     className="form-input"
                   />
@@ -867,10 +856,7 @@ export default function StudentsWorkspace({
                     type="tel"
                     value={form.phone}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        phone: event.target.value,
-                      })
+                      setForm({ ...form, phone: event.target.value })
                     }
                     className="form-input"
                   />
@@ -881,10 +867,7 @@ export default function StudentsWorkspace({
                     type="email"
                     value={form.email}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        email: event.target.value,
-                      })
+                      setForm({ ...form, email: event.target.value })
                     }
                     className="form-input"
                   />
@@ -894,10 +877,7 @@ export default function StudentsWorkspace({
                   <select
                     value={form.status}
                     onChange={(event) =>
-                      setForm({
-                        ...form,
-                        status: event.target.value,
-                      })
+                      setForm({ ...form, status: event.target.value })
                     }
                     className="form-input"
                   >
@@ -916,25 +896,20 @@ export default function StudentsWorkspace({
                         required
                         value={form.session_id}
                         onChange={(event) =>
-                          setForm({
-                            ...form,
-                            session_id: event.target.value,
-                          })
+                          setForm({ ...form, session_id: event.target.value })
                         }
+                        disabled={optionsLoading}
                         className="form-input"
                       >
                         <option value="">
-                          Select academic session
+                          {optionsLoading
+                            ? "Loading sessions..."
+                            : "Select academic session"}
                         </option>
                         {sessions.map((session) => (
-                          <option
-                            key={session.id}
-                            value={session.id}
-                          >
+                          <option key={session.id} value={session.id}>
                             {session.name}
-                            {session.is_current
-                              ? " (Current)"
-                              : ""}
+                            {session.is_current ? " (Current)" : ""}
                           </option>
                         ))}
                       </select>
@@ -945,22 +920,16 @@ export default function StudentsWorkspace({
                         required
                         value={form.class_id}
                         onChange={(event) =>
-                          setForm({
-                            ...form,
-                            class_id: event.target.value,
-                            class_arm_id: "",
-                          })
+                          handleClassChange(event.target.value)
                         }
+                        disabled={optionsLoading}
                         className="form-input"
                       >
                         <option value="">
-                          Select class
+                          {optionsLoading ? "Loading classes..." : "Select class"}
                         </option>
                         {classes.map((item) => (
-                          <option
-                            key={item.id}
-                            value={item.id}
-                          >
+                          <option key={item.id} value={item.id}>
                             {item.name}
                           </option>
                         ))}
@@ -971,30 +940,42 @@ export default function StudentsWorkspace({
                       <select
                         value={form.class_arm_id}
                         onChange={(event) =>
-                          setForm({
-                            ...form,
+                          setForm((previous) => ({
+                            ...previous,
                             class_arm_id: event.target.value,
-                          })
+                          }))
+                        }
+                        disabled={
+                          optionsLoading ||
+                          !form.class_id ||
+                          selectedClassArms.length === 0
                         }
                         className="form-input"
                       >
                         <option value="">
-                          Select class arm
+                          {!form.class_id
+                            ? "Select a class first"
+                            : optionsLoading
+                              ? "Loading class arms..."
+                              : selectedClassArms.length === 0
+                                ? "No arms available for this class"
+                                : "Select class arm"}
                         </option>
-                        {(arms as any[])
-                          .filter(
-                            (arm) =>
-                              arm.class_id === form.class_id
-                          )
-                          .map((arm) => (
-                            <option
-                              key={arm.id}
-                              value={arm.id}
-                            >
-                              {arm.name}
-                            </option>
-                          ))}
+
+                        {selectedClassArms.map((arm) => (
+                          <option key={arm.id} value={arm.id}>
+                            {arm.name}
+                          </option>
+                        ))}
                       </select>
+
+                      {form.class_id &&
+                        !optionsLoading &&
+                        selectedClassArms.length === 0 && (
+                          <p className="mt-1 text-xs text-muted">
+                            No class arms have been configured for this class.
+                          </p>
+                        )}
                     </Field>
                   </>
                 )}
@@ -1005,10 +986,7 @@ export default function StudentsWorkspace({
                       rows={2}
                       value={form.address}
                       onChange={(event) =>
-                        setForm({
-                          ...form,
-                          address: event.target.value,
-                        })
+                        setForm({ ...form, address: event.target.value })
                       }
                       className="form-input resize-y"
                     />
@@ -1016,9 +994,7 @@ export default function StudentsWorkspace({
                 </div>
               </div>
 
-              {error && (
-                <Notice type="error" message={error} />
-              )}
+              {error && <Notice type="error" message={error} />}
 
               <div className="flex flex-col-reverse justify-end gap-2 border-t border-line pt-4 sm:flex-row">
                 <button
@@ -1032,18 +1008,13 @@ export default function StudentsWorkspace({
 
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || optionsLoading}
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   {saving && (
-                    <Loader2
-                      size={16}
-                      className="animate-spin"
-                    />
+                    <Loader2 size={16} className="animate-spin" />
                   )}
-                  {editing
-                    ? "Save changes"
-                    : "Register student"}
+                  {editing ? "Save changes" : "Register student"}
                 </button>
               </div>
             </form>
@@ -1095,9 +1066,7 @@ function Field({
     <label className="block space-y-1.5">
       <span className="text-sm font-medium">
         {label}
-        {required && (
-          <span className="ml-1 text-red-600">*</span>
-        )}
+        {required && <span className="ml-1 text-red-600">*</span>}
       </span>
       {children}
     </label>
