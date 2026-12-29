@@ -1,24 +1,22 @@
 
-import ModulePage from "@/components/dashboard/module-page";
+import TeachersWorkspace from "@/components/teachers/teachers-workspace";
 import { requireSchoolWorkspaceRole } from "@/lib/auth/require-user-context";
 
 export default async function Page() {
-  await requireSchoolWorkspaceRole([
+  const context = await requireSchoolWorkspaceRole([
     "school_admin",
     "principal",
     "vice_principal",
   ]);
 
+  const canManage = context.roleNames.some((role) =>
+    ["school_admin", "principal"].includes(role)
+  );
+
   return (
-    <ModulePage
-      title="Teachers"
-      description="Teacher profiles, subject assignments and teaching responsibilities."
-      capabilities={[
-        "Teacher directory",
-        "Teacher profiles",
-        "Subject and class assignments",
-        "Teaching workload",
-      ]}
+    <TeachersWorkspace
+      schoolId={context.schoolId}
+      canManage={canManage}
     />
   );
 }
