@@ -51,7 +51,6 @@ type Teacher = {
 };
 
 type TeacherForm = {
-  employee_number: string;
   first_name: string;
   last_name: string;
   middle_name: string;
@@ -64,7 +63,6 @@ type TeacherForm = {
 };
 
 const emptyTeacherForm = (): TeacherForm => ({
-  employee_number: "",
   first_name: "",
   last_name: "",
   middle_name: "",
@@ -228,7 +226,6 @@ export default function TeachersWorkspace({
     setEditing(teacher);
 
     setForm({
-      employee_number: teacher.employee_number,
       first_name: teacher.first_name,
       last_name: teacher.last_name,
       middle_name: teacher.middle_name ?? "",
@@ -254,14 +251,11 @@ export default function TeachersWorkspace({
 
     if (!schoolId || !canManage) return;
 
-    const employeeNumber = form.employee_number.trim();
     const firstName = form.first_name.trim();
     const lastName = form.last_name.trim();
 
-    if (!employeeNumber || !firstName || !lastName) {
-      setError(
-        "Employee number, first name and last name are required."
-      );
+    if (!firstName || !lastName) {
+      setError("First name and last name are required.");
       return;
     }
 
@@ -272,7 +266,6 @@ export default function TeachersWorkspace({
     const now = new Date().toISOString();
 
     const payload = {
-      employee_number: employeeNumber,
       first_name: firstName,
       last_name: lastName,
       middle_name: form.middle_name.trim() || null,
@@ -286,6 +279,8 @@ export default function TeachersWorkspace({
     };
 
     if (editing) {
+      // Employee number is deliberately excluded.
+      // It remains permanently assigned by Supabase.
       const { error: updateError } = await supabase
         .from("teachers")
         .update(payload)
@@ -293,37 +288,53 @@ export default function TeachersWorkspace({
         .eq("school_id", schoolId);
 
       if (updateError) {
-        setError(
-          updateError.code === "23505"
-            ? "This employee number is already used by another teacher in your school."
-            : updateError.message
-        );
+        setError(updateError.message);
         setSaving(false);
         return;
       }
 
-      setNotice("Teacher record updated successfully.");
+      setNotice(
+        `Teacher record updated successfully. Employee number: ${editing.employee_number}`
+      );
     } else {
-      const { error: insertError } = await supabase
-        .from("teachers")
-        .insert({
-          ...payload,
-          school_id: schoolId,
-          user_id: null,
-          created_at: now,
-        });
+      // Do not supply employee_number.
+      // The database trigger generates it automatically.
+      const { data: insertedTeacher, error: insertError } =
+        await supabase
+          .from("teachers")
+          .insert({
+            ...payload,
+            school_id: schoolId,
+            user_id: null,
+            created_at: now,
+          })
+          .select("employee_number")
+          .single();
 
       if (insertError) {
         setError(
           insertError.code === "23505"
-            ? "This employee number is already used by another teacher in your school."
-            : insertError.message
+            ? "An employee-number conflict occurred. Please try again. If the problem persists, contact the system administrator."
+            : `Unable to register teacher: ${insertError.message}`
         );
+
         setSaving(false);
         return;
       }
 
-      setNotice("Teacher registered successfully.");
+      if (!insertedTeacher?.employee_number) {
+        setError(
+          "The teacher was saved, but the generated employee number could not be retrieved. Please refresh the directory before trying again."
+        );
+
+        setSaving(false);
+        await loadTeachers();
+        return;
+      }
+
+      setNotice(
+        `Teacher registered successfully. Employee number: ${insertedTeacher.employee_number}`
+      );
     }
 
     setModalOpen(false);
@@ -628,22 +639,36 @@ export default function TeachersWorkspace({
             onSubmit={saveTeacher}
             className="space-y-5"
           >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Employee number" required>
-                <input
-                  required
-                  value={form.employee_number}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      employee_number: event.target.value,
-                    })
-                  }
-                  placeholder="e.g. TCH-001"
-                  className="form-input"
-                />
-              </Field>
+            {!editing ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Check size={17} />
+                  Automatic employee number
+                </div>
 
+                <p className="mt-1">
+                  EduCore360 will automatically generate a
+                  permanent employee number when this teacher
+                  is registered, for example TCH/DEMO/001.
+                </p>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-line bg-canvas p-3">
+                <p className="text-xs font-medium text-muted">
+                  Permanent employee number
+                </p>
+
+                <p className="mt-1 font-semibold">
+                  {editing.employee_number}
+                </p>
+
+                <p className="mt-1 text-xs text-muted">
+                  This number cannot be changed.
+                </p>
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Employment status" required>
                 <select
                   required
@@ -981,4 +1006,3 @@ function Notice({
     </div>
   );
 }
-
