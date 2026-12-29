@@ -21,6 +21,7 @@ import {
   School,
   Users,
   Search,
+  Layers3,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -48,9 +49,18 @@ type AcademicTerm = {
   created_at: string;
 };
 
+type ClassCategory = {
+  id: string;
+  school_id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+};
+
 type SchoolClass = {
   id: string;
   school_id: string;
+  category_id: string | null;
   name: string;
   level: string | null;
   description: string | null;
@@ -89,7 +99,13 @@ type TermForm = {
   end_date: string;
 };
 
+type CategoryForm = {
+  name: string;
+  description: string;
+};
+
 type ClassForm = {
+  category_id: string;
   name: string;
   level: string;
   description: string;
@@ -121,7 +137,13 @@ const emptyTermForm = (): TermForm => ({
   end_date: "",
 });
 
+const emptyCategoryForm = (): CategoryForm => ({
+  name: "",
+  description: "",
+});
+
 const emptyClassForm = (): ClassForm => ({
+  category_id: "",
   name: "",
   level: "",
   description: "",
@@ -155,6 +177,7 @@ export default function AcademicsWorkspace({
 
   const [sessions, setSessions] = useState<AcademicSession[]>([]);
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
+  const [categories, setCategories] = useState<ClassCategory[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [classArms, setClassArms] = useState<ClassArm[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -168,6 +191,7 @@ export default function AcademicsWorkspace({
 
   const [sessionModal, setSessionModal] = useState(false);
   const [termModal, setTermModal] = useState(false);
+  const [categoryModal, setCategoryModal] = useState(false);
   const [classModal, setClassModal] = useState(false);
   const [armModal, setArmModal] = useState(false);
   const [subjectModal, setSubjectModal] = useState(false);
@@ -176,6 +200,8 @@ export default function AcademicsWorkspace({
     useState<AcademicSession | null>(null);
   const [editingTerm, setEditingTerm] =
     useState<AcademicTerm | null>(null);
+  const [editingCategory, setEditingCategory] =
+    useState<ClassCategory | null>(null);
   const [editingClass, setEditingClass] =
     useState<SchoolClass | null>(null);
   const [editingArm, setEditingArm] =
@@ -187,6 +213,8 @@ export default function AcademicsWorkspace({
     useState<SessionForm>(emptySessionForm);
   const [termForm, setTermForm] =
     useState<TermForm>(emptyTermForm);
+  const [categoryForm, setCategoryForm] =
+    useState<CategoryForm>(emptyCategoryForm);
   const [classForm, setClassForm] =
     useState<ClassForm>(emptyClassForm);
   const [armForm, setArmForm] =
@@ -206,6 +234,7 @@ export default function AcademicsWorkspace({
     const [
       sessionResult,
       termResult,
+      categoryResult,
       classResult,
       armResult,
       subjectResult,
@@ -227,9 +256,17 @@ export default function AcademicsWorkspace({
         .order("term_number", { ascending: true }),
 
       supabase
+        .from("class_categories")
+        .select(
+          "id, school_id, name, description, created_at"
+        )
+        .eq("school_id", schoolId)
+        .order("name", { ascending: true }),
+
+      supabase
         .from("classes")
         .select(
-          "id, school_id, name, level, description, created_at"
+          "id, school_id, category_id, name, level, description, created_at"
         )
         .eq("school_id", schoolId)
         .order("created_at", { ascending: true }),
@@ -267,6 +304,14 @@ export default function AcademicsWorkspace({
       return;
     }
 
+    if (categoryResult.error) {
+      setError(
+        `Unable to load class categories: ${categoryResult.error.message}`
+      );
+      setLoading(false);
+      return;
+    }
+
     if (classResult.error) {
       setError(
         `Unable to load classes: ${classResult.error.message}`
@@ -293,6 +338,7 @@ export default function AcademicsWorkspace({
 
     setSessions((sessionResult.data ?? []) as AcademicSession[]);
     setTerms((termResult.data ?? []) as AcademicTerm[]);
+    setCategories((categoryResult.data ?? []) as ClassCategory[]);
     setClasses((classResult.data ?? []) as SchoolClass[]);
     setClassArms((armResult.data ?? []) as ClassArm[]);
     setSubjects((subjectResult.data ?? []) as Subject[]);
@@ -323,6 +369,21 @@ export default function AcademicsWorkspace({
       ),
     }));
   }, [classes, classArms]);
+
+  const classesByCategory = useMemo(() => {
+    return categories.map((category) => ({
+      category,
+      assignedClasses: classes.filter(
+        (schoolClass) => schoolClass.category_id === category.id
+      ),
+    }));
+  }, [categories, classes]);
+
+  const categoryNameById = useMemo(() => {
+    return new Map(
+      categories.map((category) => [category.id, category.name])
+    );
+  }, [categories]);
 
   const filteredSubjects = useMemo(() => {
     const query = subjectSearch.trim().toLowerCase();
@@ -609,6 +670,82 @@ export default function AcademicsWorkspace({
     setSaving(false);
   }
 
+  // Class categories
+
+  function openNewCategory() {
+    setEditingCategory(null);
+    setCategoryForm(emptyCategoryForm());
+    setError("");
+    setNotice("");
+    setCategoryModal(true);
+  }
+
+  function openEditCategory(category: ClassCategory) {
+    setEditingCategory(category);
+    setCategoryForm({
+      name: category.name,
+      description: category.description ?? "",
+    });
+    setError("");
+    setNotice("");
+    setCategoryModal(true);
+  }
+
+  async function saveCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!schoolId || !canManage) return;
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    const name = categoryForm.name.trim();
+    const description = categoryForm.description.trim();
+
+    if (!name) {
+      setError("Enter a class category name.");
+      setSaving(false);
+      return;
+    }
+
+    const payload = {
+      name,
+      description: description || null,
+    };
+
+    const result = editingCategory
+      ? await supabase
+          .from("class_categories")
+          .update(payload)
+          .eq("id", editingCategory.id)
+          .eq("school_id", schoolId)
+      : await supabase
+          .from("class_categories")
+          .insert({
+            ...payload,
+            school_id: schoolId,
+          });
+
+    if (result.error) {
+      setError(
+        `Unable to ${editingCategory ? "update" : "create"} class category: ${result.error.message}`
+      );
+      setSaving(false);
+      return;
+    }
+
+    setCategoryModal(false);
+    setNotice(
+      editingCategory
+        ? "Class category updated successfully."
+        : "Class category created successfully."
+    );
+
+    await loadAcademicData();
+    setSaving(false);
+  }
+
   // Classes
 
   function openNewClass() {
@@ -621,6 +758,7 @@ export default function AcademicsWorkspace({
   function openEditClass(schoolClass: SchoolClass) {
     setEditingClass(schoolClass);
     setClassForm({
+      category_id: schoolClass.category_id ?? "",
       name: schoolClass.name,
       level: schoolClass.level ?? "",
       description: schoolClass.description ?? "",
@@ -647,6 +785,7 @@ export default function AcademicsWorkspace({
     }
 
     const payload = {
+      category_id: classForm.category_id || null,
       name,
       level: classForm.level.trim() || null,
       description: classForm.description.trim() || null,
@@ -666,7 +805,9 @@ export default function AcademicsWorkspace({
           });
 
     if (result.error) {
-      setError(result.error.message);
+      setError(
+        `Unable to ${editingClass ? "update" : "create"} class: ${result.error.message}`
+      );
       setSaving(false);
       return;
     }
@@ -880,8 +1021,8 @@ export default function AcademicsWorkspace({
             Classes & Subjects
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Manage academic sessions, terms, classes, class arms and
-            the subjects offered by your school.
+            Manage academic sessions, terms, class categories, classes,
+            class arms and the subjects offered by your school.
           </p>
         </div>
 
@@ -907,7 +1048,7 @@ export default function AcademicsWorkspace({
 
       {/* Summary cards */}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
         <StatCard
           label="Academic sessions"
           value={sessions.length}
@@ -917,6 +1058,11 @@ export default function AcademicsWorkspace({
           label="Academic terms"
           value={terms.length}
           icon={<BookOpen size={19} />}
+        />
+        <StatCard
+          label="Class categories"
+          value={categories.length}
+          icon={<Layers3 size={19} />}
         />
         <StatCard
           label="Classes"
@@ -1156,6 +1302,93 @@ export default function AcademicsWorkspace({
         )}
       </section>
 
+      {/* Class categories */}
+
+      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
+        <div className="flex flex-col gap-3 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold">Class categories</h2>
+            <p className="mt-1 text-xs text-muted">
+              Organise your classes into school-defined categories such as
+              Primary, Junior Secondary and Senior Secondary.
+            </p>
+          </div>
+
+          {canManage && (
+            <button
+              onClick={openNewCategory}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90"
+            >
+              <Plus size={17} />
+              Add category
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <Loading />
+        ) : categories.length === 0 ? (
+          <EmptyState
+            title="No class categories"
+            description="Create categories to organise your school's classes. You can assign each class to a category when creating or editing it."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-5 py-3">Category</th>
+                  <th className="px-5 py-3">Assigned classes</th>
+                  <th className="px-5 py-3">Description</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {classesByCategory.map(({ category, assignedClasses }) => (
+                  <tr key={category.id} className="hover:bg-[#fafcfb]">
+                    <td className="px-5 py-4">
+                      <p className="font-semibold">{category.name}</p>
+                    </td>
+                    <td className="px-5 py-4">
+                      <span className="inline-flex rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700">
+                        {assignedClasses.length}{" "}
+                        {assignedClasses.length === 1 ? "class" : "classes"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-muted">
+                      <span className="block max-w-sm truncate">
+                        {category.description || "—"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      {canManage && (
+                        <button
+                          onClick={() => openEditCategory(category)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                        >
+                          <Edit2 size={14} />
+                          Edit
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {!loading && categories.length > 0 && (
+          <div className="border-t border-line px-5 py-3 text-xs text-muted">
+            {classes.filter((schoolClass) => !schoolClass.category_id).length}{" "}
+            {classes.filter((schoolClass) => !schoolClass.category_id).length === 1
+              ? "class is"
+              : "classes are"}{" "}
+            currently without a category.
+          </div>
+        )}
+      </section>
+
       {/* Classes and class arms */}
 
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
@@ -1196,6 +1429,13 @@ export default function AcademicsWorkspace({
                       {schoolClass.level && (
                         <span>Level: {schoolClass.level}</span>
                       )}
+                      <span>
+                        Category:{" "}
+                        {schoolClass.category_id
+                          ? categoryNameById.get(schoolClass.category_id) ??
+                            "Category unavailable"
+                          : "No category assigned"}
+                      </span>
                       <span>
                         {arms.length} {arms.length === 1 ? "arm" : "arms"}
                       </span>
@@ -1552,12 +1792,71 @@ export default function AcademicsWorkspace({
         </Modal>
       )}
 
+      {/* Class category modal */}
+
+      {categoryModal && (
+        <Modal
+          title={editingCategory ? "Edit class category" : "Add class category"}
+          description="Create a category for grouping the classes operated by your school."
+          saving={saving}
+          onClose={() => setCategoryModal(false)}
+        >
+          <form onSubmit={saveCategory} className="space-y-4">
+            <Field label="Category name" required>
+              <input
+                required
+                maxLength={120}
+                value={categoryForm.name}
+                onChange={(event) =>
+                  setCategoryForm({
+                    ...categoryForm,
+                    name: event.target.value,
+                  })
+                }
+                placeholder="e.g. Junior Secondary"
+                className="form-input"
+              />
+            </Field>
+
+            <Field label="Description">
+              <textarea
+                rows={3}
+                maxLength={1000}
+                value={categoryForm.description}
+                onChange={(event) =>
+                  setCategoryForm({
+                    ...categoryForm,
+                    description: event.target.value,
+                  })
+                }
+                placeholder="Optional category description"
+                className="form-input"
+              />
+            </Field>
+
+            <p className="text-xs text-muted">
+              Categories can be assigned to classes when creating or editing
+              those classes. Existing class assignments will be retained when
+              you edit a category.
+            </p>
+
+            <ModalActions
+              saving={saving}
+              submitLabel={
+                editingCategory ? "Save changes" : "Create category"
+              }
+              onCancel={() => setCategoryModal(false)}
+            />
+          </form>
+        </Modal>
+      )}
+
       {/* Class modal */}
 
       {classModal && (
         <Modal
           title={editingClass ? "Edit class" : "Add class"}
-          description="Create a class offered by your school."
+          description="Create a class and optionally assign it to a class category."
           saving={saving}
           onClose={() => setClassModal(false)}
         >
@@ -1575,6 +1874,32 @@ export default function AcademicsWorkspace({
                 placeholder="e.g. JSS 1"
                 className="form-input"
               />
+            </Field>
+
+            <Field label="Class category">
+              <select
+                value={classForm.category_id}
+                onChange={(event) =>
+                  setClassForm({
+                    ...classForm,
+                    category_id: event.target.value,
+                  })
+                }
+                className="form-input"
+              >
+                <option value="">No category assigned</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+              {categories.length === 0 && (
+                <p className="mt-1 text-xs text-muted">
+                  No categories have been created yet. You can create
+                  categories from the Class Categories section.
+                </p>
+              )}
             </Field>
 
             <Field label="Level">
