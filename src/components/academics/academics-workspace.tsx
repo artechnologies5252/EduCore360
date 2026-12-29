@@ -20,6 +20,7 @@ import {
   BookOpen,
   School,
   Users,
+  Search,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -65,6 +66,15 @@ type ClassArm = {
   created_at: string;
 };
 
+type Subject = {
+  id: string;
+  school_id: string;
+  name: string;
+  code: string | null;
+  description: string | null;
+  created_at: string;
+};
+
 type SessionForm = {
   name: string;
   start_date: string;
@@ -89,6 +99,12 @@ type ArmForm = {
   class_id: string;
   name: string;
   capacity: string;
+};
+
+type SubjectForm = {
+  name: string;
+  code: string;
+  description: string;
 };
 
 const emptySessionForm = (): SessionForm => ({
@@ -117,6 +133,12 @@ const emptyArmForm = (): ArmForm => ({
   capacity: "",
 });
 
+const emptySubjectForm = (): SubjectForm => ({
+  name: "",
+  code: "",
+  description: "",
+});
+
 const formatDate = (value: string | null) =>
   value
     ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString()
@@ -135,17 +157,20 @@ export default function AcademicsWorkspace({
   const [terms, setTerms] = useState<AcademicTerm[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [classArms, setClassArms] = useState<ClassArm[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [subjectSearch, setSubjectSearch] = useState("");
 
   const [sessionModal, setSessionModal] = useState(false);
   const [termModal, setTermModal] = useState(false);
   const [classModal, setClassModal] = useState(false);
   const [armModal, setArmModal] = useState(false);
+  const [subjectModal, setSubjectModal] = useState(false);
 
   const [editingSession, setEditingSession] =
     useState<AcademicSession | null>(null);
@@ -155,6 +180,8 @@ export default function AcademicsWorkspace({
     useState<SchoolClass | null>(null);
   const [editingArm, setEditingArm] =
     useState<ClassArm | null>(null);
+  const [editingSubject, setEditingSubject] =
+    useState<Subject | null>(null);
 
   const [sessionForm, setSessionForm] =
     useState<SessionForm>(emptySessionForm);
@@ -164,6 +191,8 @@ export default function AcademicsWorkspace({
     useState<ClassForm>(emptyClassForm);
   const [armForm, setArmForm] =
     useState<ArmForm>(emptyArmForm);
+  const [subjectForm, setSubjectForm] =
+    useState<SubjectForm>(emptySubjectForm);
 
   const loadAcademicData = useCallback(async () => {
     if (!schoolId) {
@@ -179,6 +208,7 @@ export default function AcademicsWorkspace({
       termResult,
       classResult,
       armResult,
+      subjectResult,
     ] = await Promise.all([
       supabase
         .from("academic_sessions")
@@ -211,6 +241,14 @@ export default function AcademicsWorkspace({
         )
         .eq("school_id", schoolId)
         .order("created_at", { ascending: true }),
+
+      supabase
+        .from("subjects")
+        .select(
+          "id, school_id, name, code, description, created_at"
+        )
+        .eq("school_id", schoolId)
+        .order("name", { ascending: true }),
     ]);
 
     if (sessionResult.error) {
@@ -245,10 +283,19 @@ export default function AcademicsWorkspace({
       return;
     }
 
+    if (subjectResult.error) {
+      setError(
+        `Unable to load subjects: ${subjectResult.error.message}`
+      );
+      setLoading(false);
+      return;
+    }
+
     setSessions((sessionResult.data ?? []) as AcademicSession[]);
     setTerms((termResult.data ?? []) as AcademicTerm[]);
     setClasses((classResult.data ?? []) as SchoolClass[]);
     setClassArms((armResult.data ?? []) as ClassArm[]);
+    setSubjects((subjectResult.data ?? []) as Subject[]);
 
     setLoading(false);
   }, [schoolId, supabase]);
@@ -277,12 +324,22 @@ export default function AcademicsWorkspace({
     }));
   }, [classes, classArms]);
 
-  function getClassName(classId: string) {
-    return (
-      classes.find((schoolClass) => schoolClass.id === classId)?.name ??
-      "Unknown class"
+  const filteredSubjects = useMemo(() => {
+    const query = subjectSearch.trim().toLowerCase();
+
+    if (!query) return subjects;
+
+    return subjects.filter((subject) =>
+      [
+        subject.name,
+        subject.code ?? "",
+        subject.description ?? "",
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query)
     );
-  }
+  }, [subjects, subjectSearch]);
 
   // Academic sessions
 
@@ -718,6 +775,85 @@ export default function AcademicsWorkspace({
     setSaving(false);
   }
 
+  // Subjects
+
+  function openNewSubject() {
+    setEditingSubject(null);
+    setSubjectForm(emptySubjectForm());
+    setError("");
+    setNotice("");
+    setSubjectModal(true);
+  }
+
+  function openEditSubject(subject: Subject) {
+    setEditingSubject(subject);
+    setSubjectForm({
+      name: subject.name,
+      code: subject.code ?? "",
+      description: subject.description ?? "",
+    });
+    setError("");
+    setNotice("");
+    setSubjectModal(true);
+  }
+
+  async function saveSubject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!schoolId || !canManage) return;
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    const name = subjectForm.name.trim();
+    const code = subjectForm.code.trim();
+    const description = subjectForm.description.trim();
+
+    if (!name) {
+      setError("Enter a subject name.");
+      setSaving(false);
+      return;
+    }
+
+    const payload = {
+      name,
+      code: code || null,
+      description: description || null,
+    };
+
+    const result = editingSubject
+      ? await supabase
+          .from("subjects")
+          .update(payload)
+          .eq("id", editingSubject.id)
+          .eq("school_id", schoolId)
+      : await supabase
+          .from("subjects")
+          .insert({
+            ...payload,
+            school_id: schoolId,
+          });
+
+    if (result.error) {
+      setError(
+        `Unable to ${editingSubject ? "update" : "create"} subject: ${result.error.message}`
+      );
+      setSaving(false);
+      return;
+    }
+
+    setSubjectModal(false);
+    setNotice(
+      editingSubject
+        ? "Subject updated successfully."
+        : "Subject created successfully."
+    );
+
+    await loadAcademicData();
+    setSaving(false);
+  }
+
   if (!schoolId) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
@@ -744,9 +880,8 @@ export default function AcademicsWorkspace({
             Classes & Subjects
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Manage academic sessions, terms, classes and class arms.
-            Subjects and class-subject assignments will be configured
-            in the next stage.
+            Manage academic sessions, terms, classes, class arms and
+            the subjects offered by your school.
           </p>
         </div>
 
@@ -772,7 +907,7 @@ export default function AcademicsWorkspace({
 
       {/* Summary cards */}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard
           label="Academic sessions"
           value={sessions.length}
@@ -792,6 +927,11 @@ export default function AcademicsWorkspace({
           label="Class arms"
           value={classArms.length}
           icon={<Users size={19} />}
+        />
+        <StatCard
+          label="Subjects"
+          value={subjects.length}
+          icon={<BookOpen size={19} />}
         />
       </div>
 
@@ -1133,6 +1273,106 @@ export default function AcademicsWorkspace({
         )}
       </section>
 
+      {/* Subjects */}
+
+      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
+        <div className="flex flex-col gap-3 border-b border-line p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold">Subject directory</h2>
+            <p className="mt-1 text-xs text-muted">
+              Register and manage the subjects offered by your school.
+              Subjects can later be assigned to classes and teachers.
+            </p>
+          </div>
+
+          {canManage && (
+            <button
+              onClick={openNewSubject}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90"
+            >
+              <Plus size={17} />
+              Add subject
+            </button>
+          )}
+        </div>
+
+        <div className="border-b border-line p-4">
+          <div className="relative max-w-md">
+            <Search
+              size={17}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+            />
+            <input
+              value={subjectSearch}
+              onChange={(event) => setSubjectSearch(event.target.value)}
+              placeholder="Search subjects by name or code..."
+              className="form-input pl-10"
+            />
+          </div>
+        </div>
+
+        {loading ? (
+          <Loading />
+        ) : subjects.length === 0 ? (
+          <EmptyState
+            title="No subjects registered"
+            description="Add your first subject, such as Mathematics, English Language or Basic Science."
+          />
+        ) : filteredSubjects.length === 0 ? (
+          <EmptyState
+            title="No matching subjects"
+            description="Try another subject name or code."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-5 py-3">Subject</th>
+                  <th className="px-5 py-3">Subject code</th>
+                  <th className="px-5 py-3">Description</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {filteredSubjects.map((subject) => (
+                  <tr key={subject.id} className="hover:bg-[#fafcfb]">
+                    <td className="px-5 py-4 font-semibold">
+                      {subject.name}
+                    </td>
+                    <td className="px-5 py-4 text-muted">
+                      {subject.code || "—"}
+                    </td>
+                    <td className="px-5 py-4 text-muted">
+                      <span className="block max-w-sm truncate">
+                        {subject.description || "—"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      {canManage && (
+                        <button
+                          onClick={() => openEditSubject(subject)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                        >
+                          <Edit2 size={14} />
+                          Edit
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {!loading && subjects.length > 0 && (
+          <div className="border-t border-line px-5 py-3 text-xs text-muted">
+            Showing {filteredSubjects.length} of {subjects.length} subjects.
+          </div>
+        )}
+      </section>
+
       {/* Session modal */}
 
       {sessionModal && (
@@ -1442,6 +1682,72 @@ export default function AcademicsWorkspace({
               saving={saving}
               submitLabel={editingArm ? "Save changes" : "Create arm"}
               onCancel={() => setArmModal(false)}
+            />
+          </form>
+        </Modal>
+      )}
+
+      {/* Subject modal */}
+
+      {subjectModal && (
+        <Modal
+          title={editingSubject ? "Edit subject" : "Register subject"}
+          description="Enter the subject details for your school's subject directory."
+          saving={saving}
+          onClose={() => setSubjectModal(false)}
+        >
+          <form onSubmit={saveSubject} className="space-y-4">
+            <Field label="Subject name" required>
+              <input
+                required
+                maxLength={120}
+                value={subjectForm.name}
+                onChange={(event) =>
+                  setSubjectForm({
+                    ...subjectForm,
+                    name: event.target.value,
+                  })
+                }
+                placeholder="e.g. Mathematics"
+                className="form-input"
+              />
+            </Field>
+
+            <Field label="Subject code">
+              <input
+                maxLength={30}
+                value={subjectForm.code}
+                onChange={(event) =>
+                  setSubjectForm({
+                    ...subjectForm,
+                    code: event.target.value,
+                  })
+                }
+                placeholder="e.g. MTH101 (optional)"
+                className="form-input"
+              />
+            </Field>
+
+            <Field label="Description">
+              <textarea
+                rows={3}
+                maxLength={1000}
+                value={subjectForm.description}
+                onChange={(event) =>
+                  setSubjectForm({
+                    ...subjectForm,
+                    description: event.target.value,
+                  })
+                }
+                placeholder="Optional subject description"
+                className="form-input"
+              />
+            </Field>
+
+            <ModalActions
+              saving={saving}
+              submitLabel={editingSubject ? "Save changes" : "Register subject"}
+              onCancel={() => setSubjectModal(false)}
             />
           </form>
         </Modal>
