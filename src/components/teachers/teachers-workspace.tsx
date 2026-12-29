@@ -22,15 +22,15 @@ import {
   UserCheck,
   UserX,
   X,
+  BookOpen,
+  ClipboardList,
+  Trash2,
+  CalendarDays,
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 
-type TeacherStatus =
-  | "active"
-  | "inactive"
-  | "suspended"
-  | "retired";
+type TeacherStatus = "active" | "inactive" | "suspended" | "retired";
 
 type Teacher = {
   id: string;
@@ -62,6 +62,69 @@ type TeacherForm = {
   status: TeacherStatus;
 };
 
+type AcademicSession = {
+  id: string;
+  name: string;
+  is_current: boolean;
+  status: string;
+};
+
+type SchoolClass = {
+  id: string;
+  name: string;
+  level: string | null;
+};
+
+type ClassArm = {
+  id: string;
+  class_id: string;
+  name: string;
+};
+
+type Subject = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
+type SubjectAssignment = {
+  id: string;
+  school_id: string;
+  teacher_id: string;
+  class_id: string;
+  class_arm_id: string | null;
+  subject_id: string;
+  session_id: string;
+  created_at: string;
+};
+
+type FormTeacherAssignment = {
+  id: string;
+  school_id: string;
+  teacher_id: string;
+  class_id: string;
+  class_arm_id: string | null;
+  session_id: string;
+  created_at: string;
+};
+
+type AssignmentForm = {
+  teacher_id: string;
+  class_id: string;
+  class_arm_id: string;
+  subject_id: string;
+  session_id: string;
+};
+
+type FormTeacherForm = {
+  teacher_id: string;
+  class_id: string;
+  class_arm_id: string;
+  session_id: string;
+};
+
+type Tab = "directory" | "subject" | "form";
+
 const emptyTeacherForm = (): TeacherForm => ({
   first_name: "",
   last_name: "",
@@ -72,6 +135,21 @@ const emptyTeacherForm = (): TeacherForm => ({
   specialization: "",
   employment_date: "",
   status: "active",
+});
+
+const emptyAssignmentForm = (): AssignmentForm => ({
+  teacher_id: "",
+  class_id: "",
+  class_arm_id: "",
+  subject_id: "",
+  session_id: "",
+});
+
+const emptyFormTeacherForm = (): FormTeacherForm => ({
+  teacher_id: "",
+  class_id: "",
+  class_arm_id: "",
+  session_id: "",
 });
 
 const teacherName = (teacher: Teacher) =>
@@ -116,9 +194,26 @@ export default function TeachersWorkspace({
 }) {
   const supabase = useMemo(() => createClient(), []);
 
+  const [activeTab, setActiveTab] = useState<Tab>("directory");
+
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [sessions, setSessions] = useState<AcademicSession[]>([]);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
+  const [classArms, setClassArms] = useState<ClassArm[]>([]);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+
+  const [subjectAssignments, setSubjectAssignments] = useState<
+    SubjectAssignment[]
+  >([]);
+
+  const [formTeacherAssignments, setFormTeacherAssignments] = useState<
+    FormTeacherAssignment[]
+  >([]);
+
   const [loading, setLoading] = useState(true);
+  const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState("");
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -127,19 +222,27 @@ export default function TeachersWorkspace({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Teacher | null>(null);
 
-  const [form, setForm] = useState<TeacherForm>(
-    emptyTeacherForm
+  const [form, setForm] = useState<TeacherForm>(emptyTeacherForm);
+
+  const [assignmentForm, setAssignmentForm] = useState<AssignmentForm>(
+    emptyAssignmentForm
   );
+
+  const [editingSubjectAssignment, setEditingSubjectAssignment] =
+    useState<SubjectAssignment | null>(null);
+
+  const [formTeacherForm, setFormTeacherForm] = useState<FormTeacherForm>(
+    emptyFormTeacherForm
+  );
+
+  const [editingFormTeacher, setEditingFormTeacher] =
+    useState<FormTeacherAssignment | null>(null);
 
   const loadTeachers = useCallback(async () => {
     if (!schoolId) {
       setTeachers([]);
-      setLoading(false);
       return;
     }
-
-    setLoading(true);
-    setError("");
 
     const { data, error: loadError } = await supabase
       .from("teachers")
@@ -166,21 +269,153 @@ export default function TeachersWorkspace({
       .order("created_at", { ascending: false });
 
     if (loadError) {
-      setError(
-        `Unable to load teacher records: ${loadError.message}`
+      throw new Error(`Unable to load teacher records: ${loadError.message}`);
+    }
+
+    setTeachers((data ?? []) as Teacher[]);
+  }, [schoolId, supabase]);
+
+  const loadReferenceData = useCallback(async () => {
+    if (!schoolId) return;
+
+    const [
+      sessionResult,
+      classResult,
+      armResult,
+      subjectResult,
+    ] = await Promise.all([
+      supabase
+        .from("academic_sessions")
+        .select("id, name, is_current, status")
+        .eq("school_id", schoolId)
+        .order("created_at", { ascending: false }),
+
+      supabase
+        .from("classes")
+        .select("id, name, level")
+        .eq("school_id", schoolId)
+        .order("name"),
+
+      supabase
+        .from("class_arms")
+        .select("id, class_id, name")
+        .eq("school_id", schoolId)
+        .order("name"),
+
+      supabase
+        .from("subjects")
+        .select("id, name, code")
+        .eq("school_id", schoolId)
+        .order("name"),
+    ]);
+
+    const referenceError =
+      sessionResult.error ||
+      classResult.error ||
+      armResult.error ||
+      subjectResult.error;
+
+    if (referenceError) {
+      throw new Error(
+        `Unable to load assignment options: ${referenceError.message}`
       );
+    }
+
+    setSessions((sessionResult.data ?? []) as AcademicSession[]);
+    setClasses((classResult.data ?? []) as SchoolClass[]);
+    setClassArms((armResult.data ?? []) as ClassArm[]);
+    setSubjects((subjectResult.data ?? []) as Subject[]);
+  }, [schoolId, supabase]);
+
+  const loadAssignments = useCallback(async () => {
+    if (!schoolId) return;
+
+    setLoadingAssignments(true);
+
+    try {
+      const [subjectResult, formResult] = await Promise.all([
+        supabase
+          .from("teacher_assignments")
+          .select(
+            "id, school_id, teacher_id, class_id, class_arm_id, subject_id, session_id, created_at"
+          )
+          .eq("school_id", schoolId)
+          .order("created_at", { ascending: false }),
+
+        supabase
+          .from("form_teacher_assignments")
+          .select(
+            "id, school_id, teacher_id, class_id, class_arm_id, session_id, created_at"
+          )
+          .eq("school_id", schoolId)
+          .order("created_at", { ascending: false }),
+      ]);
+
+      if (subjectResult.error) {
+        throw new Error(
+          `Unable to load Subject Teacher assignments: ${subjectResult.error.message}`
+        );
+      }
+
+      if (formResult.error) {
+        throw new Error(
+          `Unable to load Form Teacher assignments: ${formResult.error.message}`
+        );
+      }
+
+      setSubjectAssignments(
+        (subjectResult.data ?? []) as SubjectAssignment[]
+      );
+
+      setFormTeacherAssignments(
+        (formResult.data ?? []) as FormTeacherAssignment[]
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load teacher assignments."
+      );
+    } finally {
+      setLoadingAssignments(false);
+    }
+  }, [schoolId, supabase]);
+
+  const loadAll = useCallback(async () => {
+    if (!schoolId) {
       setTeachers([]);
       setLoading(false);
       return;
     }
 
-    setTeachers((data ?? []) as Teacher[]);
-    setLoading(false);
-  }, [schoolId, supabase]);
+    setLoading(true);
+    setError("");
+
+    try {
+      await Promise.all([
+        loadTeachers(),
+        loadReferenceData(),
+        loadAssignments(),
+      ]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load Teachers workspace."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    schoolId,
+    loadTeachers,
+    loadReferenceData,
+    loadAssignments,
+  ]);
 
   useEffect(() => {
-    void loadTeachers();
-  }, [loadTeachers]);
+    void loadAll();
+  }, [loadAll]);
 
   const filteredTeachers = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -210,9 +445,36 @@ export default function TeachersWorkspace({
 
   const otherStatusCount = teachers.filter(
     (teacher) =>
-      teacher.status === "suspended" ||
-      teacher.status === "retired"
+      teacher.status === "suspended" || teacher.status === "retired"
   ).length;
+
+  const activeTeachers = teachers.filter(
+    (teacher) => teacher.status === "active"
+  );
+
+  const currentSessions = sessions.filter(
+    (session) => session.is_current
+  );
+
+  const availableSessions = sessions;
+
+  const armsForClass = (classId: string) =>
+    classArms.filter((arm) => arm.class_id === classId);
+
+  const teacherById = (id: string) =>
+    teachers.find((teacher) => teacher.id === id);
+
+  const classById = (id: string) =>
+    classes.find((schoolClass) => schoolClass.id === id);
+
+  const armById = (id: string | null) =>
+    id ? classArms.find((arm) => arm.id === id) : null;
+
+  const subjectById = (id: string) =>
+    subjects.find((subject) => subject.id === id);
+
+  const sessionById = (id: string) =>
+    sessions.find((session) => session.id === id);
 
   function openNewTeacher() {
     setEditing(null);
@@ -244,9 +506,7 @@ export default function TeachersWorkspace({
     setModalOpen(true);
   }
 
-  async function saveTeacher(
-    event: FormEvent<HTMLFormElement>
-  ) {
+  async function saveTeacher(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!schoolId || !canManage) return;
@@ -279,8 +539,6 @@ export default function TeachersWorkspace({
     };
 
     if (editing) {
-      // Employee number is deliberately excluded.
-      // It remains permanently assigned by Supabase.
       const { error: updateError } = await supabase
         .from("teachers")
         .update(payload)
@@ -297,8 +555,6 @@ export default function TeachersWorkspace({
         `Teacher record updated successfully. Employee number: ${editing.employee_number}`
       );
     } else {
-      // Do not supply employee_number.
-      // The database trigger generates it automatically.
       const { data: insertedTeacher, error: insertError } =
         await supabase
           .from("teachers")
@@ -324,7 +580,7 @@ export default function TeachersWorkspace({
 
       if (!insertedTeacher?.employee_number) {
         setError(
-          "The teacher was saved, but the generated employee number could not be retrieved. Please refresh the directory before trying again."
+          "The teacher was saved, but the generated employee number could not be retrieved. Please refresh the directory."
         );
 
         setSaving(false);
@@ -342,6 +598,304 @@ export default function TeachersWorkspace({
     setSaving(false);
   }
 
+  function startSubjectAssignment(assignment?: SubjectAssignment) {
+    setError("");
+    setNotice("");
+
+    if (assignment) {
+      setEditingSubjectAssignment(assignment);
+
+      setAssignmentForm({
+        teacher_id: assignment.teacher_id,
+        class_id: assignment.class_id,
+        class_arm_id: assignment.class_arm_id ?? "",
+        subject_id: assignment.subject_id,
+        session_id: assignment.session_id,
+      });
+    } else {
+      setEditingSubjectAssignment(null);
+
+      setAssignmentForm({
+        ...emptyAssignmentForm(),
+        session_id:
+          currentSessions[0]?.id ?? sessions[0]?.id ?? "",
+      });
+    }
+  }
+
+  function startFormTeacherAssignment(
+    assignment?: FormTeacherAssignment
+  ) {
+    setError("");
+    setNotice("");
+
+    if (assignment) {
+      setEditingFormTeacher(assignment);
+
+      setFormTeacherForm({
+        teacher_id: assignment.teacher_id,
+        class_id: assignment.class_id,
+        class_arm_id: assignment.class_arm_id ?? "",
+        session_id: assignment.session_id,
+      });
+    } else {
+      setEditingFormTeacher(null);
+
+      setFormTeacherForm({
+        ...emptyFormTeacherForm(),
+        session_id:
+          currentSessions[0]?.id ?? sessions[0]?.id ?? "",
+      });
+    }
+  }
+
+  function cancelSubjectAssignment() {
+    setEditingSubjectAssignment(null);
+    setAssignmentForm(emptyAssignmentForm());
+    setError("");
+  }
+
+  function cancelFormTeacherAssignment() {
+    setEditingFormTeacher(null);
+    setFormTeacherForm(emptyFormTeacherForm());
+    setError("");
+  }
+
+  async function saveSubjectAssignment(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    if (!schoolId || !canManage) return;
+
+    const {
+      teacher_id,
+      class_id,
+      class_arm_id,
+      subject_id,
+      session_id,
+    } = assignmentForm;
+
+    if (
+      !teacher_id ||
+      !class_id ||
+      !subject_id ||
+      !session_id
+    ) {
+      setError("Complete all required Subject Teacher assignment fields.");
+      return;
+    }
+
+    const duplicate = subjectAssignments.some((item) => {
+      if (item.id === editingSubjectAssignment?.id) return false;
+
+      return (
+        item.teacher_id === teacher_id &&
+        item.class_id === class_id &&
+        item.class_arm_id === (class_arm_id || null) &&
+        item.subject_id === subject_id &&
+        item.session_id === session_id
+      );
+    });
+
+    if (duplicate) {
+      setError(
+        "This teacher already has this subject assignment for the selected class, arm and academic session."
+      );
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    const payload = {
+      school_id: schoolId,
+      teacher_id,
+      class_id,
+      class_arm_id: class_arm_id || null,
+      subject_id,
+      session_id,
+    };
+
+    const result = editingSubjectAssignment
+      ? await supabase
+          .from("teacher_assignments")
+          .update(payload)
+          .eq("id", editingSubjectAssignment.id)
+          .eq("school_id", schoolId)
+      : await supabase
+          .from("teacher_assignments")
+          .insert(payload);
+
+    if (result.error) {
+      setError(
+        `Unable to save Subject Teacher assignment: ${result.error.message}`
+      );
+      setSaving(false);
+      return;
+    }
+
+    setNotice(
+      editingSubjectAssignment
+        ? "Subject Teacher assignment updated successfully."
+        : "Subject Teacher assignment created successfully."
+    );
+
+    cancelSubjectAssignment();
+    await loadAssignments();
+    setSaving(false);
+  }
+
+  async function saveFormTeacherAssignment(
+    event: FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+
+    if (!schoolId || !canManage) return;
+
+    const {
+      teacher_id,
+      class_id,
+      class_arm_id,
+      session_id,
+    } = formTeacherForm;
+
+    if (!teacher_id || !class_id || !session_id) {
+      setError("Complete all required Form Teacher assignment fields.");
+      return;
+    }
+
+    const duplicate = formTeacherAssignments.some((item) => {
+      if (item.id === editingFormTeacher?.id) return false;
+
+      return (
+        item.class_id === class_id &&
+        item.class_arm_id === (class_arm_id || null) &&
+        item.session_id === session_id
+      );
+    });
+
+    if (duplicate) {
+      setError(
+        "A Form Teacher assignment already exists for this class or arm in the selected academic session."
+      );
+      return;
+    }
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+
+    const payload = {
+      school_id: schoolId,
+      teacher_id,
+      class_id,
+      class_arm_id: class_arm_id || null,
+      session_id,
+    };
+
+    const result = editingFormTeacher
+      ? await supabase
+          .from("form_teacher_assignments")
+          .update(payload)
+          .eq("id", editingFormTeacher.id)
+          .eq("school_id", schoolId)
+      : await supabase
+          .from("form_teacher_assignments")
+          .insert(payload);
+
+    if (result.error) {
+      setError(
+        `Unable to save Form Teacher assignment: ${result.error.message}`
+      );
+      setSaving(false);
+      return;
+    }
+
+    setNotice(
+      editingFormTeacher
+        ? "Form Teacher assignment updated successfully."
+        : "Form Teacher assignment created successfully."
+    );
+
+    cancelFormTeacherAssignment();
+    await loadAssignments();
+    setSaving(false);
+  }
+
+  async function deleteSubjectAssignment(
+    assignment: SubjectAssignment
+  ) {
+    if (!schoolId || !canManage) return;
+
+    const teacher = teacherById(assignment.teacher_id);
+
+    const confirmed = window.confirm(
+      `Remove the Subject Teacher assignment for ${teacher ? teacherName(teacher) : "this teacher"}?`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(assignment.id);
+    setError("");
+    setNotice("");
+
+    const { error: deleteError } = await supabase
+      .from("teacher_assignments")
+      .delete()
+      .eq("id", assignment.id)
+      .eq("school_id", schoolId);
+
+    if (deleteError) {
+      setError(
+        `Unable to remove Subject Teacher assignment: ${deleteError.message}`
+      );
+      setDeletingId("");
+      return;
+    }
+
+    setNotice("Subject Teacher assignment removed successfully.");
+    await loadAssignments();
+    setDeletingId("");
+  }
+
+  async function deleteFormTeacherAssignment(
+    assignment: FormTeacherAssignment
+  ) {
+    if (!schoolId || !canManage) return;
+
+    const teacher = teacherById(assignment.teacher_id);
+
+    const confirmed = window.confirm(
+      `Remove the Form Teacher assignment for ${teacher ? teacherName(teacher) : "this teacher"}?`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(assignment.id);
+    setError("");
+    setNotice("");
+
+    const { error: deleteError } = await supabase
+      .from("form_teacher_assignments")
+      .delete()
+      .eq("id", assignment.id)
+      .eq("school_id", schoolId);
+
+    if (deleteError) {
+      setError(
+        `Unable to remove Form Teacher assignment: ${deleteError.message}`
+      );
+      setDeletingId("");
+      return;
+    }
+
+    setNotice("Form Teacher assignment removed successfully.");
+    await loadAssignments();
+    setDeletingId("");
+  }
+
   if (!schoolId) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">
@@ -351,17 +905,34 @@ export default function TeachersWorkspace({
         </div>
 
         <p className="mt-2">
-          Your signed-in account does not currently have a
-          school_id in user_profiles. Teacher records cannot
-          be loaded until the account is linked to a school.
+          Your signed-in account does not currently have a school_id in
+          user_profiles. Teacher records cannot be loaded until the
+          account is linked to a school.
         </p>
       </div>
     );
   }
 
+  const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
+    {
+      id: "directory",
+      label: "Teacher Directory",
+      icon: <Users size={16} />,
+    },
+    {
+      id: "subject",
+      label: "Subject Teachers",
+      icon: <BookOpen size={16} />,
+    },
+    {
+      id: "form",
+      label: "Form Teachers",
+      icon: <ClipboardList size={16} />,
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Page heading */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-brand">
@@ -373,12 +944,12 @@ export default function TeachersWorkspace({
           </h1>
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Manage teacher profiles, qualifications, employment
-            information and teaching personnel records.
+            Manage teacher profiles, teaching responsibilities and
+            class assignments.
           </p>
         </div>
 
-        {canManage && (
+        {activeTab === "directory" && canManage && (
           <button
             type="button"
             onClick={openNewTeacher}
@@ -388,10 +959,31 @@ export default function TeachersWorkspace({
             Register teacher
           </button>
         )}
+
+        {activeTab === "subject" && canManage && (
+          <button
+            type="button"
+            onClick={() => startSubjectAssignment()}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
+          >
+            <Plus size={18} />
+            Assign subject teacher
+          </button>
+        )}
+
+        {activeTab === "form" && canManage && (
+          <button
+            type="button"
+            onClick={() => startFormTeacherAssignment()}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90"
+          >
+            <Plus size={18} />
+            Assign form teacher
+          </button>
+        )}
       </div>
 
-      {/* Notifications */}
-      {error && !modalOpen && (
+      {error && (
         <Notice type="error" message={error} />
       )}
 
@@ -403,231 +995,723 @@ export default function TeachersWorkspace({
         />
       )}
 
-      {/* Summary cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Total teachers"
-          value={teachers.length}
-          icon={<Users size={19} />}
-        />
-
-        <StatCard
-          label="Active teachers"
-          value={activeCount}
-          icon={<UserCheck size={19} />}
-        />
-
-        <StatCard
-          label="Inactive teachers"
-          value={inactiveCount}
-          icon={<UserX size={19} />}
-        />
-
-        <StatCard
-          label="Suspended / retired"
-          value={otherStatusCount}
-          icon={<GraduationCap size={19} />}
-        />
+      <div className="flex flex-wrap gap-2 border-b border-line">
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => {
+              setActiveTab(tab.id);
+              setError("");
+              setNotice("");
+              cancelSubjectAssignment();
+              cancelFormTeacherAssignment();
+            }}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition ${
+              activeTab === tab.id
+                ? "border-brand text-brand"
+                : "border-transparent text-muted hover:text-foreground"
+            }`}
+          >
+            {tab.icon}
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* Teacher directory */}
-      <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
-        <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h2 className="font-semibold">
-              Teacher directory
-            </h2>
-
-            <p className="mt-1 text-xs text-muted">
-              Teacher records belonging to your school.
-            </p>
-          </div>
-
-          <div className="relative">
-            <Search
-              size={17}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted"
-            />
-
-            <input
-              value={search}
-              onChange={(event) =>
-                setSearch(event.target.value)
-              }
-              placeholder="Search name, employee number..."
-              className="w-full rounded-xl border border-line bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-brand sm:w-80"
-            />
-          </div>
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-line bg-white p-12 text-sm text-muted">
+          <Loader2 size={18} className="animate-spin" />
+          Loading Teachers workspace...
         </div>
+      ) : (
+        <>
+          {activeTab === "directory" && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <StatCard
+                  label="Total teachers"
+                  value={teachers.length}
+                  icon={<Users size={19} />}
+                />
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-12 text-sm text-muted">
-            <Loader2 size={18} className="animate-spin" />
-            Loading teacher records...
-          </div>
-        ) : filteredTeachers.length === 0 ? (
-          <div className="p-12 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-canvas text-muted">
-              <GraduationCap size={22} />
-            </div>
+                <StatCard
+                  label="Active teachers"
+                  value={activeCount}
+                  icon={<UserCheck size={19} />}
+                />
 
-            <h3 className="mt-4 font-semibold">
-              {teachers.length
-                ? "No matching teachers"
-                : "No teachers registered yet"}
-            </h3>
+                <StatCard
+                  label="Inactive teachers"
+                  value={inactiveCount}
+                  icon={<UserX size={19} />}
+                />
 
-            <p className="mt-1 text-sm text-muted">
-              {teachers.length
-                ? "Try another search term."
-                : "Register a teacher to begin building your school's teacher directory."}
-            </p>
+                <StatCard
+                  label="Suspended / retired"
+                  value={otherStatusCount}
+                  icon={<GraduationCap size={19} />}
+                />
+              </div>
 
-            {!teachers.length && canManage && (
-              <button
-                type="button"
-                onClick={openNewTeacher}
-                className="mt-4 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+              <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
+                <div className="flex flex-col gap-3 border-b border-line p-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h2 className="font-semibold">
+                      Teacher directory
+                    </h2>
+
+                    <p className="mt-1 text-xs text-muted">
+                      Teacher records belonging to your school.
+                    </p>
+                  </div>
+
+                  <div className="relative">
+                    <Search
+                      size={17}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-muted"
+                    />
+
+                    <input
+                      value={search}
+                      onChange={(event) =>
+                        setSearch(event.target.value)
+                      }
+                      placeholder="Search name, employee number..."
+                      className="w-full rounded-xl border border-line bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-brand sm:w-80"
+                    />
+                  </div>
+                </div>
+
+                {filteredTeachers.length === 0 ? (
+                  <div className="p-12 text-center">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-canvas text-muted">
+                      <GraduationCap size={22} />
+                    </div>
+
+                    <h3 className="mt-4 font-semibold">
+                      {teachers.length
+                        ? "No matching teachers"
+                        : "No teachers registered yet"}
+                    </h3>
+
+                    <p className="mt-1 text-sm text-muted">
+                      {teachers.length
+                        ? "Try another search term."
+                        : "Register a teacher to begin building your school's teacher directory."}
+                    </p>
+
+                    {!teachers.length && canManage && (
+                      <button
+                        type="button"
+                        onClick={openNewTeacher}
+                        className="mt-4 rounded-xl bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                      >
+                        Register first teacher
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[1050px] text-left text-sm">
+                      <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
+                        <tr>
+                          <th className="px-5 py-3 font-semibold">Teacher</th>
+                          <th className="px-5 py-3 font-semibold">Employee number</th>
+                          <th className="px-5 py-3 font-semibold">Contact</th>
+                          <th className="px-5 py-3 font-semibold">Qualification</th>
+                          <th className="px-5 py-3 font-semibold">Specialization</th>
+                          <th className="px-5 py-3 font-semibold">Employment status</th>
+                          <th className="px-5 py-3 font-semibold">Employment date</th>
+                          <th className="px-5 py-3 text-right font-semibold">Actions</th>
+                        </tr>
+                      </thead>
+
+                      <tbody className="divide-y divide-line">
+                        {filteredTeachers.map((teacher) => (
+                          <tr
+                            key={teacher.id}
+                            className="align-top hover:bg-[#fafcfb]"
+                          >
+                            <td className="px-5 py-4">
+                              <div className="flex items-center gap-3">
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-semibold uppercase text-brand">
+                                  {teacher.first_name.charAt(0)}
+                                  {teacher.last_name.charAt(0)}
+                                </div>
+
+                                <div>
+                                  <p className="font-semibold">
+                                    {teacherName(teacher)}
+                                  </p>
+
+                                  <p className="mt-0.5 text-xs text-muted">
+                                    {teacher.user_id
+                                      ? "Linked user account"
+                                      : "Teacher profile"}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-4 font-medium">
+                              {teacher.employee_number}
+                            </td>
+
+                            <td className="px-5 py-4">
+                              {teacher.phone && <p>{teacher.phone}</p>}
+
+                              {teacher.email && (
+                                <p className="mt-0.5 text-xs text-muted">
+                                  {teacher.email}
+                                </p>
+                              )}
+
+                              {!teacher.phone && !teacher.email && (
+                                <span className="text-muted">—</span>
+                              )}
+                            </td>
+
+                            <td className="px-5 py-4 text-muted">
+                              {teacher.qualification || "—"}
+                            </td>
+
+                            <td className="px-5 py-4 text-muted">
+                              {teacher.specialization || "—"}
+                            </td>
+
+                            <td className="px-5 py-4">
+                              <StatusBadge status={teacher.status} />
+                            </td>
+
+                            <td className="px-5 py-4 text-muted">
+                              {formatDate(teacher.employment_date)}
+                            </td>
+
+                            <td className="px-5 py-4 text-right">
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditTeacher(teacher)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                                >
+                                  <Edit2 size={14} />
+                                  Edit
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                <div className="border-t border-line px-5 py-3 text-xs text-muted">
+                  Showing {filteredTeachers.length} of {teachers.length} teacher
+                  {teachers.length === 1 ? "" : "s"}
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeTab === "subject" && (
+            <section className="space-y-5">
+              <div className="rounded-2xl border border-line bg-white p-5">
+                <div className="flex items-start gap-3">
+                  <div className="rounded-xl bg-emerald-50 p-3 text-brand">
+                    <BookOpen size={21} />
+                  </div>
+
+                  <div>
+                    <h2 className="font-semibold">
+                      Subject Teacher assignments
+                    </h2>
+
+                    <p className="mt-1 text-sm leading-6 text-muted">
+                      Allocate teachers to subjects, classes, optional class
+                      arms and academic sessions. A teacher may be assigned
+                      to multiple subjects and classes.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {editingSubjectAssignment !== null || (
+                assignmentForm.teacher_id !== "" ||
+                assignmentForm.class_id !== "" ||
+                assignmentForm.subject_id !== "" ||
+                assignmentForm.session_id !== ""
+              ) ? (
+                <AssignmentPanel
+                  title={
+                    editingSubjectAssignment
+                      ? "Edit Subject Teacher assignment"
+                      : "New Subject Teacher assignment"
+                  }
+                  onSubmit={saveSubjectAssignment}
+                  onCancel={cancelSubjectAssignment}
+                  saving={saving}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Teacher" required>
+                      <select
+                        required
+                        value={assignmentForm.teacher_id}
+                        onChange={(event) =>
+                          setAssignmentForm({
+                            ...assignmentForm,
+                            teacher_id: event.target.value,
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select teacher</option>
+                        {activeTeachers.map((teacher) => (
+                          <option key={teacher.id} value={teacher.id}>
+                            {teacherName(teacher)} — {teacher.employee_number}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Academic session" required>
+                      <select
+                        required
+                        value={assignmentForm.session_id}
+                        onChange={(event) =>
+                          setAssignmentForm({
+                            ...assignmentForm,
+                            session_id: event.target.value,
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select session</option>
+                        {availableSessions.map((session) => (
+                          <option key={session.id} value={session.id}>
+                            {session.name}
+                            {session.is_current ? " (Current)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Class" required>
+                      <select
+                        required
+                        value={assignmentForm.class_id}
+                        onChange={(event) =>
+                          setAssignmentForm({
+                            ...assignmentForm,
+                            class_id: event.target.value,
+                            class_arm_id: "",
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select class</option>
+                        {classes.map((schoolClass) => (
+                          <option
+                            key={schoolClass.id}
+                            value={schoolClass.id}
+                          >
+                            {schoolClass.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Class arm">
+                      <select
+                        value={assignmentForm.class_arm_id}
+                        onChange={(event) =>
+                          setAssignmentForm({
+                            ...assignmentForm,
+                            class_arm_id: event.target.value,
+                          })
+                        }
+                        disabled={!assignmentForm.class_id}
+                        className="form-input"
+                      >
+                        <option value="">
+                          {assignmentForm.class_id
+                            ? "Entire class"
+                            : "Select a class first"}
+                        </option>
+
+                        {armsForClass(assignmentForm.class_id).map((arm) => (
+                          <option key={arm.id} value={arm.id}>
+                            {arm.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <p className="mt-1 text-xs text-muted">
+                        Leave blank to assign this subject teacher to the
+                        entire class.
+                      </p>
+                    </Field>
+
+                    <Field label="Subject" required>
+                      <select
+                        required
+                        value={assignmentForm.subject_id}
+                        onChange={(event) =>
+                          setAssignmentForm({
+                            ...assignmentForm,
+                            subject_id: event.target.value,
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select subject</option>
+                        {subjects.map((subject) => (
+                          <option key={subject.id} value={subject.id}>
+                            {subject.name}
+                            {subject.code ? ` (${subject.code})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                </AssignmentPanel>
+              ) : null}
+
+              {classes.length === 0 ||
+              subjects.length === 0 ||
+              sessions.length === 0 ||
+              activeTeachers.length === 0 ? (
+                <Notice
+                  type="error"
+                  message="Assignment options are incomplete. Ensure that you have registered active teachers, created classes, added subjects and configured an academic session."
+                />
+              ) : null}
+
+              <AssignmentTable
+                title="Subject Teacher allocation directory"
+                description="Current and previous subject allocations for your school."
+                loading={loadingAssignments}
+                emptyMessage="No Subject Teacher assignments have been created yet."
+                headers={[
+                  "Teacher",
+                  "Subject",
+                  "Class",
+                  "Class arm",
+                  "Academic session",
+                  "Actions",
+                ]}
               >
-                Register first teacher
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px] text-left text-sm">
-              <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">
-                    Teacher
-                  </th>
+                {subjectAssignments.map((assignment) => {
+                  const teacher = teacherById(assignment.teacher_id);
+                  const schoolClass = classById(assignment.class_id);
+                  const arm = armById(assignment.class_arm_id);
+                  const subject = subjectById(assignment.subject_id);
+                  const session = sessionById(assignment.session_id);
 
-                  <th className="px-5 py-3 font-semibold">
-                    Employee number
-                  </th>
-
-                  <th className="px-5 py-3 font-semibold">
-                    Contact
-                  </th>
-
-                  <th className="px-5 py-3 font-semibold">
-                    Qualification
-                  </th>
-
-                  <th className="px-5 py-3 font-semibold">
-                    Specialization
-                  </th>
-
-                  <th className="px-5 py-3 font-semibold">
-                    Employment status
-                  </th>
-
-                  <th className="px-5 py-3 font-semibold">
-                    Employment date
-                  </th>
-
-                  <th className="px-5 py-3 text-right font-semibold">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-line">
-                {filteredTeachers.map((teacher) => (
-                  <tr
-                    key={teacher.id}
-                    className="align-top hover:bg-[#fafcfb]"
-                  >
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-semibold uppercase text-brand">
-                          {teacher.first_name.charAt(0)}
-                          {teacher.last_name.charAt(0)}
-                        </div>
-
-                        <div>
-                          <p className="font-semibold">
-                            {teacherName(teacher)}
-                          </p>
-
-                          <p className="mt-0.5 text-xs text-muted">
-                            {teacher.user_id
-                              ? "Linked user account"
-                              : "Teacher profile"}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="px-5 py-4 font-medium">
-                      {teacher.employee_number}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      {teacher.phone && (
-                        <p>{teacher.phone}</p>
-                      )}
-
-                      {teacher.email && (
-                        <p className="mt-0.5 text-xs text-muted">
-                          {teacher.email}
+                  return (
+                    <tr key={assignment.id} className="hover:bg-[#fafcfb]">
+                      <td className="px-5 py-4">
+                        <p className="font-semibold">
+                          {teacher ? teacherName(teacher) : "Unknown teacher"}
                         </p>
-                      )}
+                        <p className="mt-1 text-xs text-muted">
+                          {teacher?.employee_number ?? "—"}
+                        </p>
+                      </td>
 
-                      {!teacher.phone && !teacher.email && (
-                        <span className="text-muted">—</span>
-                      )}
-                    </td>
+                      <td className="px-5 py-4">
+                        {subject?.name ?? "Unknown subject"}
+                      </td>
 
-                    <td className="px-5 py-4 text-muted">
-                      {teacher.qualification || "—"}
-                    </td>
+                      <td className="px-5 py-4">
+                        {schoolClass?.name ?? "Unknown class"}
+                      </td>
 
-                    <td className="px-5 py-4 text-muted">
-                      {teacher.specialization || "—"}
-                    </td>
+                      <td className="px-5 py-4">
+                        {arm?.name ?? "Entire class"}
+                      </td>
 
-                    <td className="px-5 py-4">
-                      <StatusBadge status={teacher.status} />
-                    </td>
+                      <td className="px-5 py-4">
+                        {session?.name ?? "Unknown session"}
+                      </td>
 
-                    <td className="px-5 py-4 text-muted">
-                      {formatDate(teacher.employment_date)}
-                    </td>
+                      <td className="px-5 py-4">
+                        {canManage && (
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                startSubjectAssignment(assignment)
+                              }
+                              className="rounded-lg border border-line p-2 hover:bg-canvas"
+                              title="Edit assignment"
+                            >
+                              <Edit2 size={15} />
+                            </button>
 
-                    <td className="px-5 py-4 text-right">
-                      {canManage && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openEditTeacher(teacher)
-                          }
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
-                        >
-                          <Edit2 size={14} />
-                          Edit
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void deleteSubjectAssignment(assignment)
+                              }
+                              disabled={deletingId === assignment.id}
+                              className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                              title="Remove assignment"
+                            >
+                              {deletingId === assignment.id ? (
+                                <Loader2 size={15} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={15} />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </AssignmentTable>
+            </section>
+          )}
 
-        <div className="border-t border-line px-5 py-3 text-xs text-muted">
-          Showing {filteredTeachers.length} of {teachers.length} teacher
-          {teachers.length === 1 ? "" : "s"}
-        </div>
-      </section>
+          {activeTab === "form" && (
+            <section className="space-y-5">
+              <div className="rounded-2xl border border-line bg-white p-5">
+                <div className="flex items-start gap-3">
+                  <div className="rounded-xl bg-emerald-50 p-3 text-brand">
+                    <ClipboardList size={21} />
+                  </div>
 
-      {/* Registration / editing modal */}
+                  <div>
+                    <h2 className="font-semibold">
+                      Form Teacher assignments
+                    </h2>
+
+                    <p className="mt-1 text-sm leading-6 text-muted">
+                      Assign one Form Teacher to an entire class or to a
+                      specific class arm for an academic session. A class-wide
+                      assignment cannot coexist with arm-specific assignments
+                      for the same class and session.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {editingFormTeacher !== null || (
+                formTeacherForm.teacher_id !== "" ||
+                formTeacherForm.class_id !== "" ||
+                formTeacherForm.session_id !== ""
+              ) ? (
+                <AssignmentPanel
+                  title={
+                    editingFormTeacher
+                      ? "Edit Form Teacher assignment"
+                      : "New Form Teacher assignment"
+                  }
+                  onSubmit={saveFormTeacherAssignment}
+                  onCancel={cancelFormTeacherAssignment}
+                  saving={saving}
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Form Teacher" required>
+                      <select
+                        required
+                        value={formTeacherForm.teacher_id}
+                        onChange={(event) =>
+                          setFormTeacherForm({
+                            ...formTeacherForm,
+                            teacher_id: event.target.value,
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select teacher</option>
+                        {activeTeachers.map((teacher) => (
+                          <option key={teacher.id} value={teacher.id}>
+                            {teacherName(teacher)} — {teacher.employee_number}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Academic session" required>
+                      <select
+                        required
+                        value={formTeacherForm.session_id}
+                        onChange={(event) =>
+                          setFormTeacherForm({
+                            ...formTeacherForm,
+                            session_id: event.target.value,
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select session</option>
+                        {availableSessions.map((session) => (
+                          <option key={session.id} value={session.id}>
+                            {session.name}
+                            {session.is_current ? " (Current)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Class" required>
+                      <select
+                        required
+                        value={formTeacherForm.class_id}
+                        onChange={(event) =>
+                          setFormTeacherForm({
+                            ...formTeacherForm,
+                            class_id: event.target.value,
+                            class_arm_id: "",
+                          })
+                        }
+                        className="form-input"
+                      >
+                        <option value="">Select class</option>
+                        {classes.map((schoolClass) => (
+                          <option
+                            key={schoolClass.id}
+                            value={schoolClass.id}
+                          >
+                            {schoolClass.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+
+                    <Field label="Class arm">
+                      <select
+                        value={formTeacherForm.class_arm_id}
+                        onChange={(event) =>
+                          setFormTeacherForm({
+                            ...formTeacherForm,
+                            class_arm_id: event.target.value,
+                          })
+                        }
+                        disabled={!formTeacherForm.class_id}
+                        className="form-input"
+                      >
+                        <option value="">
+                          {formTeacherForm.class_id
+                            ? "Entire class"
+                            : "Select a class first"}
+                        </option>
+
+                        {armsForClass(formTeacherForm.class_id).map((arm) => (
+                          <option key={arm.id} value={arm.id}>
+                            {arm.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <p className="mt-1 text-xs text-muted">
+                        Leave blank to assign one Form Teacher to the entire
+                        class. This prevents separate Form Teachers being
+                        assigned to its arms for the same session.
+                      </p>
+                    </Field>
+                  </div>
+                </AssignmentPanel>
+              ) : null}
+
+              {classes.length === 0 ||
+              sessions.length === 0 ||
+              activeTeachers.length === 0 ? (
+                <Notice
+                  type="error"
+                  message="Assignment options are incomplete. Ensure that you have registered active teachers, created classes and configured an academic session."
+                />
+              ) : null}
+
+              <AssignmentTable
+                title="Form Teacher allocation directory"
+                description="Form Teacher responsibilities by class, arm and academic session."
+                loading={loadingAssignments}
+                emptyMessage="No Form Teacher assignments have been created yet."
+                headers={[
+                  "Form Teacher",
+                  "Class",
+                  "Class arm",
+                  "Academic session",
+                  "Actions",
+                ]}
+              >
+                {formTeacherAssignments.map((assignment) => {
+                  const teacher = teacherById(assignment.teacher_id);
+                  const schoolClass = classById(assignment.class_id);
+                  const arm = armById(assignment.class_arm_id);
+                  const session = sessionById(assignment.session_id);
+
+                  return (
+                    <tr key={assignment.id} className="hover:bg-[#fafcfb]">
+                      <td className="px-5 py-4">
+                        <p className="font-semibold">
+                          {teacher ? teacherName(teacher) : "Unknown teacher"}
+                        </p>
+                        <p className="mt-1 text-xs text-muted">
+                          {teacher?.employee_number ?? "—"}
+                        </p>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        {schoolClass?.name ?? "Unknown class"}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        {arm?.name ?? "Entire class"}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        {session?.name ?? "Unknown session"}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        {canManage && (
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                startFormTeacherAssignment(assignment)
+                              }
+                              className="rounded-lg border border-line p-2 hover:bg-canvas"
+                              title="Edit assignment"
+                            >
+                              <Edit2 size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void deleteFormTeacherAssignment(assignment)
+                              }
+                              disabled={deletingId === assignment.id}
+                              className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50 disabled:opacity-50"
+                              title="Remove assignment"
+                            >
+                              {deletingId === assignment.id ? (
+                                <Loader2 size={15} className="animate-spin" />
+                              ) : (
+                                <Trash2 size={15} />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </AssignmentTable>
+            </section>
+          )}
+        </>
+      )}
+
       {modalOpen && (
         <Modal
-          title={
-            editing ? "Edit teacher record" : "Register teacher"
-          }
+          title={editing ? "Edit teacher record" : "Register teacher"}
           description={
             editing
               ? "Update this teacher's personal and employment information."
@@ -635,10 +1719,7 @@ export default function TeachersWorkspace({
           }
           onClose={() => !saving && setModalOpen(false)}
         >
-          <form
-            onSubmit={saveTeacher}
-            className="space-y-5"
-          >
+          <form onSubmit={saveTeacher} className="space-y-5">
             {!editing ? (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
                 <div className="flex items-center gap-2 font-semibold">
@@ -647,9 +1728,9 @@ export default function TeachersWorkspace({
                 </div>
 
                 <p className="mt-1">
-                  EduCore360 will automatically generate a
-                  permanent employee number when this teacher
-                  is registered, for example TCH/DEMO/001.
+                  EduCore360 will automatically generate a permanent employee
+                  number when this teacher is registered, for example
+                  TCH/DEMO/001.
                 </p>
               </div>
             ) : (
@@ -682,10 +1763,7 @@ export default function TeachersWorkspace({
                   className="form-input"
                 >
                   {STATUS_OPTIONS.map((option) => (
-                    <option
-                      key={option.value}
-                      value={option.value}
-                    >
+                    <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
@@ -697,10 +1775,7 @@ export default function TeachersWorkspace({
                   required
                   value={form.first_name}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      first_name: event.target.value,
-                    })
+                    setForm({ ...form, first_name: event.target.value })
                   }
                   className="form-input"
                 />
@@ -711,10 +1786,7 @@ export default function TeachersWorkspace({
                   required
                   value={form.last_name}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      last_name: event.target.value,
-                    })
+                    setForm({ ...form, last_name: event.target.value })
                   }
                   className="form-input"
                 />
@@ -724,10 +1796,7 @@ export default function TeachersWorkspace({
                 <input
                   value={form.middle_name}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      middle_name: event.target.value,
-                    })
+                    setForm({ ...form, middle_name: event.target.value })
                   }
                   className="form-input"
                 />
@@ -738,10 +1807,7 @@ export default function TeachersWorkspace({
                   type="tel"
                   value={form.phone}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      phone: event.target.value,
-                    })
+                    setForm({ ...form, phone: event.target.value })
                   }
                   className="form-input"
                 />
@@ -752,10 +1818,7 @@ export default function TeachersWorkspace({
                   type="email"
                   value={form.email}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      email: event.target.value,
-                    })
+                    setForm({ ...form, email: event.target.value })
                   }
                   className="form-input"
                 />
@@ -765,10 +1828,7 @@ export default function TeachersWorkspace({
                 <input
                   value={form.qualification}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      qualification: event.target.value,
-                    })
+                    setForm({ ...form, qualification: event.target.value })
                   }
                   placeholder="e.g. B.Ed, B.Sc, NCE"
                   className="form-input"
@@ -779,10 +1839,7 @@ export default function TeachersWorkspace({
                 <input
                   value={form.specialization}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      specialization: event.target.value,
-                    })
+                    setForm({ ...form, specialization: event.target.value })
                   }
                   placeholder="e.g. Mathematics"
                   className="form-input"
@@ -794,19 +1851,14 @@ export default function TeachersWorkspace({
                   type="date"
                   value={form.employment_date}
                   onChange={(event) =>
-                    setForm({
-                      ...form,
-                      employment_date: event.target.value,
-                    })
+                    setForm({ ...form, employment_date: event.target.value })
                   }
                   className="form-input"
                 />
               </Field>
             </div>
 
-            {error && (
-              <Notice type="error" message={error} />
-            )}
+            {error && <Notice type="error" message={error} />}
 
             <div className="flex flex-col-reverse justify-end gap-2 border-t border-line pt-4 sm:flex-row">
               <button
@@ -824,21 +1876,128 @@ export default function TeachersWorkspace({
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               >
                 {saving && (
-                  <Loader2
-                    size={16}
-                    className="animate-spin"
-                  />
+                  <Loader2 size={16} className="animate-spin" />
                 )}
 
-                {editing
-                  ? "Save changes"
-                  : "Register teacher"}
+                {editing ? "Save changes" : "Register teacher"}
               </button>
             </div>
           </form>
         </Modal>
       )}
     </div>
+  );
+}
+
+function AssignmentPanel({
+  title,
+  onSubmit,
+  onCancel,
+  saving,
+  children,
+}: {
+  title: string;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+  saving: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="space-y-5 rounded-2xl border border-line bg-white p-5 shadow-soft"
+    >
+      <div>
+        <h3 className="font-semibold">{title}</h3>
+        <p className="mt-1 text-xs text-muted">
+          Select the teacher and the academic allocation details.
+        </p>
+      </div>
+
+      {children}
+
+      <div className="flex flex-col-reverse justify-end gap-2 border-t border-line pt-4 sm:flex-row">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="rounded-xl border border-line px-4 py-2.5 text-sm font-semibold disabled:opacity-60"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {saving && <Loader2 size={16} className="animate-spin" />}
+          Save assignment
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AssignmentTable({
+  title,
+  description,
+  loading,
+  emptyMessage,
+  headers,
+  children,
+}: {
+  title: string;
+  description: string;
+  loading: boolean;
+  emptyMessage: string;
+  headers: string[];
+  children: ReactNode;
+}) {
+  const hasChildren =
+    Array.isArray(children) ? children.length > 0 : Boolean(children);
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
+      <div className="border-b border-line p-5">
+        <h3 className="font-semibold">{title}</h3>
+        <p className="mt-1 text-xs text-muted">{description}</p>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 p-10 text-sm text-muted">
+          <Loader2 size={17} className="animate-spin" />
+          Loading assignments...
+        </div>
+      ) : !hasChildren ? (
+        <div className="p-10 text-center">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-canvas text-muted">
+            <CalendarDays size={20} />
+          </div>
+
+          <p className="mt-3 text-sm text-muted">{emptyMessage}</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[850px] text-left text-sm">
+            <thead className="bg-canvas text-xs uppercase tracking-wide text-muted">
+              <tr>
+                {headers.map((header) => (
+                  <th
+                    key={header}
+                    className="px-5 py-3 font-semibold"
+                  >
+                    {header}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+
+            <tbody className="divide-y divide-line">{children}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -857,21 +2016,15 @@ function Modal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/40 p-3 sm:p-6"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
-          onClose();
-        }
+        if (event.target === event.currentTarget) onClose();
       }}
     >
       <div className="my-auto w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
         <div className="flex items-start justify-between border-b border-line p-5">
           <div>
-            <h2 className="text-xl font-semibold">
-              {title}
-            </h2>
+            <h2 className="text-xl font-semibold">{title}</h2>
 
-            <p className="mt-1 text-sm text-muted">
-              {description}
-            </p>
+            <p className="mt-1 text-sm text-muted">{description}</p>
           </div>
 
           <button
@@ -928,9 +2081,7 @@ function Field({
     <label className="block space-y-1.5">
       <span className="text-sm font-medium">
         {label}
-        {required && (
-          <span className="ml-1 text-red-600">*</span>
-        )}
+        {required && <span className="ml-1 text-red-600">*</span>}
       </span>
 
       {children}
@@ -938,11 +2089,7 @@ function Field({
   );
 }
 
-function StatusBadge({
-  status,
-}: {
-  status: TeacherStatus;
-}) {
+function StatusBadge({ status }: { status: TeacherStatus }) {
   const styles: Record<TeacherStatus, string> = {
     active: "bg-emerald-50 text-emerald-700",
     inactive: "bg-slate-100 text-slate-600",
@@ -984,10 +2131,7 @@ function Notice({
       }`}
     >
       {type === "error" ? (
-        <AlertCircle
-          size={17}
-          className="mt-0.5 shrink-0"
-        />
+        <AlertCircle size={17} className="mt-0.5 shrink-0" />
       ) : (
         <Check size={17} className="shrink-0" />
       )}
