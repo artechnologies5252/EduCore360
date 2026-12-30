@@ -1,24 +1,18 @@
 
-import ModulePage from "@/components/dashboard/module-page";
+import ParentsWorkspace from "@/components/parents/parents-workspace";
 import { requireSchoolWorkspaceRole } from "@/lib/auth/require-user-context";
 
 export default async function Page() {
-  await requireSchoolWorkspaceRole([
+  const context = await requireSchoolWorkspaceRole([
     "school_admin",
     "principal",
     "vice_principal",
   ]);
 
   return (
-    <ModulePage
-      title="Parents & Guardians"
-      description="Maintain guardian profiles and securely link guardians to students."
-      capabilities={[
-        "Guardian directory",
-        "Student–guardian relationships",
-        "Emergency contact details",
-        "Parent portal access",
-      ]}
+    <ParentsWorkspace
+      schoolId={context.schoolId}
+      canManage={context.roles.includes("school_admin")}
     />
   );
 }
