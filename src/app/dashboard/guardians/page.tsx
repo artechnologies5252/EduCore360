@@ -12,7 +12,7 @@ export default async function Page() {
   return (
     <ParentsWorkspace
       schoolId={context.schoolId}
-      canManage={context.roles.includes("school_admin")}
+      canManage={context.roleNames.includes("school_admin")}
     />
   );
 }
