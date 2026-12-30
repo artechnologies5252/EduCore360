@@ -87,6 +87,16 @@ type Subject = {
   code: string | null;
 };
 
+type ClassSubjectAllocation = {
+  id: string;
+  school_id: string;
+  class_id: string;
+  class_arm_id: string | null;
+  subject_id: string;
+  session_id: string;
+  allocation_type: string;
+};
+
 type SubjectAssignment = {
   id: string;
   school_id: string;
@@ -201,6 +211,9 @@ export default function TeachersWorkspace({
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [classArms, setClassArms] = useState<ClassArm[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [classSubjectAllocations, setClassSubjectAllocations] = useState<
+    ClassSubjectAllocation[]
+  >([]);
 
   const [subjectAssignments, setSubjectAssignments] = useState<
     SubjectAssignment[]
@@ -283,6 +296,7 @@ export default function TeachersWorkspace({
       classResult,
       armResult,
       subjectResult,
+      allocationResult,
     ] = await Promise.all([
       supabase
         .from("academic_sessions")
@@ -307,13 +321,21 @@ export default function TeachersWorkspace({
         .select("id, name, code")
         .eq("school_id", schoolId)
         .order("name"),
+
+      supabase
+        .from("class_subjects")
+        .select(
+          "id, school_id, class_id, class_arm_id, subject_id, session_id, allocation_type"
+        )
+        .eq("school_id", schoolId),
     ]);
 
     const referenceError =
       sessionResult.error ||
       classResult.error ||
       armResult.error ||
-      subjectResult.error;
+      subjectResult.error ||
+      allocationResult.error;
 
     if (referenceError) {
       throw new Error(
@@ -325,6 +347,9 @@ export default function TeachersWorkspace({
     setClasses((classResult.data ?? []) as SchoolClass[]);
     setClassArms((armResult.data ?? []) as ClassArm[]);
     setSubjects((subjectResult.data ?? []) as Subject[]);
+    setClassSubjectAllocations(
+      (allocationResult.data ?? []) as ClassSubjectAllocation[]
+    );
   }, [schoolId, supabase]);
 
   const loadAssignments = useCallback(async () => {
@@ -460,6 +485,40 @@ export default function TeachersWorkspace({
 
   const armsForClass = (classId: string) =>
     classArms.filter((arm) => arm.class_id === classId);
+
+  const allocatedSubjectsForAssignment = useMemo(() => {
+    const { class_id, class_arm_id, session_id } = assignmentForm;
+
+    if (!class_id || !session_id) return [];
+
+    const allocatedSubjectIds = new Set(
+      classSubjectAllocations
+        .filter((allocation) => {
+          if (
+            allocation.class_id !== class_id ||
+            allocation.session_id !== session_id
+          ) {
+            return false;
+          }
+
+          // A whole-class allocation applies to every arm. An arm-specific
+          // allocation applies only when that exact arm is selected.
+          if (allocation.class_arm_id === null) return true;
+          return Boolean(
+            class_arm_id && allocation.class_arm_id === class_arm_id
+          );
+        })
+        .map((allocation) => allocation.subject_id)
+    );
+
+    return subjects.filter((subject) => allocatedSubjectIds.has(subject.id));
+  }, [
+    assignmentForm.class_id,
+    assignmentForm.class_arm_id,
+    assignmentForm.session_id,
+    classSubjectAllocations,
+    subjects,
+  ]);
 
   const teacherById = (id: string) =>
     teachers.find((teacher) => teacher.id === id);
@@ -683,6 +742,39 @@ export default function TeachersWorkspace({
       !session_id
     ) {
       setError("Complete all required Subject Teacher assignment fields.");
+      return;
+    }
+
+    // Recheck the allocation immediately before saving so a stale dropdown
+    // cannot create an assignment for a subject outside the selected class,
+    // arm and academic session.
+    const { data: matchingAllocations, error: allocationCheckError } =
+      await supabase
+        .from("class_subjects")
+        .select("id, class_arm_id")
+        .eq("school_id", schoolId)
+        .eq("class_id", class_id)
+        .eq("subject_id", subject_id)
+        .eq("session_id", session_id)
+        .limit(100);
+
+    if (allocationCheckError) {
+      setError(
+        `Unable to verify the class subject allocation: ${allocationCheckError.message}`
+      );
+      return;
+    }
+
+    const isAllocated = (matchingAllocations ?? []).some((allocation) =>
+      allocation.class_arm_id === null
+        ? true
+        : Boolean(class_arm_id && allocation.class_arm_id === class_arm_id)
+    );
+
+    if (!isAllocated) {
+      setError(
+        "This subject is not allocated to the selected class, class arm and academic session. Allocate the subject under Classes & Subjects before assigning a teacher."
+      );
       return;
     }
 
@@ -1283,6 +1375,7 @@ export default function TeachersWorkspace({
                           setAssignmentForm({
                             ...assignmentForm,
                             session_id: event.target.value,
+                            subject_id: "",
                           })
                         }
                         className="form-input"
@@ -1306,6 +1399,7 @@ export default function TeachersWorkspace({
                             ...assignmentForm,
                             class_id: event.target.value,
                             class_arm_id: "",
+                            subject_id: "",
                           })
                         }
                         className="form-input"
@@ -1329,6 +1423,7 @@ export default function TeachersWorkspace({
                           setAssignmentForm({
                             ...assignmentForm,
                             class_arm_id: event.target.value,
+                            subject_id: "",
                           })
                         }
                         disabled={!assignmentForm.class_id}
@@ -1363,16 +1458,33 @@ export default function TeachersWorkspace({
                             subject_id: event.target.value,
                           })
                         }
+                        disabled={
+                          !assignmentForm.class_id ||
+                          !assignmentForm.session_id ||
+                          allocatedSubjectsForAssignment.length === 0
+                        }
                         className="form-input"
                       >
-                        <option value="">Select subject</option>
-                        {subjects.map((subject) => (
+                        <option value="">
+                          {!assignmentForm.class_id
+                            ? "Select a class first"
+                            : !assignmentForm.session_id
+                              ? "Select an academic session first"
+                              : allocatedSubjectsForAssignment.length === 0
+                                ? "No subjects allocated to this class/arm"
+                                : "Select subject"}
+                        </option>
+                        {allocatedSubjectsForAssignment.map((subject) => (
                           <option key={subject.id} value={subject.id}>
                             {subject.name}
                             {subject.code ? ` (${subject.code})` : ""}
                           </option>
                         ))}
                       </select>
+                      <p className="mt-1 text-xs text-muted">
+                        Only subjects allocated to the selected class, arm and
+                        academic session are available for teacher assignment.
+                      </p>
                     </Field>
                   </div>
                 </AssignmentPanel>
