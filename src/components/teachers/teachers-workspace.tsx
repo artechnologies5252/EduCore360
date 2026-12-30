@@ -853,31 +853,77 @@ export default function TeachersWorkspace({
       session_id,
     } = formTeacherForm;
 
+    setError("");
+    setNotice("");
+
     if (!teacher_id || !class_id || !session_id) {
       setError("Complete all required Form Teacher assignment fields.");
       return;
     }
 
-    const duplicate = formTeacherAssignments.some((item) => {
-      if (item.id === editingFormTeacher?.id) return false;
+    // Check the database rather than relying only on page state. A whole-class
+    // assignment overlaps every arm in that class for the same session.
+    let conflictQuery = supabase
+      .from("form_teacher_assignments")
+      .select("id, class_arm_id")
+      .eq("school_id", schoolId)
+      .eq("class_id", class_id)
+      .eq("session_id", session_id);
 
-      return (
-        item.class_id === class_id &&
-        item.class_arm_id === (class_arm_id || null) &&
-        item.session_id === session_id
-      );
-    });
+    if (editingFormTeacher) {
+      conflictQuery = conflictQuery.neq("id", editingFormTeacher.id);
+    }
 
-    if (duplicate) {
+    const {
+      data: existingAssignments,
+      error: conflictCheckError,
+    } = await conflictQuery;
+
+    if (conflictCheckError) {
       setError(
-        "A Form Teacher assignment already exists for this class or arm in the selected academic session."
+        `Unable to verify existing Form Teacher assignments: ${conflictCheckError.message}`
       );
       return;
     }
 
+    const conflictingAssignment = (existingAssignments ?? []).find(
+      (existing) => {
+        // New whole-class assignment conflicts with any assignment.
+        if (!class_arm_id) return true;
+
+        // Existing whole-class assignment conflicts with any selected arm.
+        if (!existing.class_arm_id) return true;
+
+        // Arm-specific assignments conflict only when they target the same arm.
+        return existing.class_arm_id === class_arm_id;
+      }
+    );
+
+    if (conflictingAssignment) {
+      const selectedClass = classById(class_id);
+      const selectedArm = armById(class_arm_id || null);
+      const existingArm = armById(
+        conflictingAssignment.class_arm_id
+      );
+      const className = selectedClass?.name ?? "Selected class";
+
+      let message: string;
+
+      if (!class_arm_id) {
+        message = `${className} already has a Form Teacher assignment for ${
+          existingArm ? `Arm ${existingArm.name}` : "the entire class"
+        } in this academic session. Remove the existing assignment before assigning a Form Teacher to the entire class.`;
+      } else if (!conflictingAssignment.class_arm_id) {
+        message = `${className} already has an entire-class Form Teacher assignment for this academic session. Remove that assignment before assigning a Form Teacher to Arm ${selectedArm?.name ?? "selected"}.`;
+      } else {
+        message = `${className} Arm ${selectedArm?.name ?? "selected"} already has a Form Teacher assigned for this academic session. Remove the existing assignment before proceeding.`;
+      }
+
+      setError(message);
+      return;
+    }
+
     setSaving(true);
-    setError("");
-    setNotice("");
 
     const payload = {
       school_id: schoolId,
