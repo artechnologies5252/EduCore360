@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -501,9 +500,8 @@ export default function TeachersWorkspace({
             return false;
           }
 
-          // A whole-class allocation applies to every arm. An arm-specific
-          // allocation applies only when that exact arm is selected.
           if (allocation.class_arm_id === null) return true;
+
           return Boolean(
             class_arm_id && allocation.class_arm_id === class_arm_id
           );
@@ -745,9 +743,6 @@ export default function TeachersWorkspace({
       return;
     }
 
-    // Recheck the allocation immediately before saving so a stale dropdown
-    // cannot create an assignment for a subject outside the selected class,
-    // arm and academic session.
     const { data: matchingAllocations, error: allocationCheckError } =
       await supabase
         .from("class_subjects")
@@ -844,7 +839,15 @@ export default function TeachersWorkspace({
   ) {
     event.preventDefault();
 
-    if (!schoolId || !canManage) return;
+    setError("");
+    setNotice("");
+
+    if (!schoolId || !canManage) {
+      setError(
+        "You do not have permission to manage Form Teacher assignments."
+      );
+      return;
+    }
 
     const {
       teacher_id,
@@ -853,113 +856,118 @@ export default function TeachersWorkspace({
       session_id,
     } = formTeacherForm;
 
-    setError("");
-    setNotice("");
-
     if (!teacher_id || !class_id || !session_id) {
       setError("Complete all required Form Teacher assignment fields.");
       return;
     }
 
-    // Check the database rather than relying only on page state. A whole-class
-    // assignment overlaps every arm in that class for the same session.
-    let conflictQuery = supabase
-      .from("form_teacher_assignments")
-      .select("id, class_arm_id")
-      .eq("school_id", schoolId)
-      .eq("class_id", class_id)
-      .eq("session_id", session_id);
-
-    if (editingFormTeacher) {
-      conflictQuery = conflictQuery.neq("id", editingFormTeacher.id);
-    }
-
-    const {
-      data: existingAssignments,
-      error: conflictCheckError,
-    } = await conflictQuery;
-
-    if (conflictCheckError) {
-      setError(
-        `Unable to verify existing Form Teacher assignments: ${conflictCheckError.message}`
-      );
-      return;
-    }
-
-    const conflictingAssignment = (existingAssignments ?? []).find(
-      (existing) => {
-        // New whole-class assignment conflicts with any assignment.
-        if (!class_arm_id) return true;
-
-        // Existing whole-class assignment conflicts with any selected arm.
-        if (!existing.class_arm_id) return true;
-
-        // Arm-specific assignments conflict only when they target the same arm.
-        return existing.class_arm_id === class_arm_id;
-      }
-    );
-
-    if (conflictingAssignment) {
-      const selectedClass = classById(class_id);
-      const selectedArm = armById(class_arm_id || null);
-      const existingArm = armById(
-        conflictingAssignment.class_arm_id
-      );
-      const className = selectedClass?.name ?? "Selected class";
-
-      let message: string;
-
-      if (!class_arm_id) {
-        message = `${className} already has a Form Teacher assignment for ${
-          existingArm ? `Arm ${existingArm.name}` : "the entire class"
-        } in this academic session. Remove the existing assignment before assigning a Form Teacher to the entire class.`;
-      } else if (!conflictingAssignment.class_arm_id) {
-        message = `${className} already has an entire-class Form Teacher assignment for this academic session. Remove that assignment before assigning a Form Teacher to Arm ${selectedArm?.name ?? "selected"}.`;
-      } else {
-        message = `${className} Arm ${selectedArm?.name ?? "selected"} already has a Form Teacher assigned for this academic session. Remove the existing assignment before proceeding.`;
-      }
-
-      setError(message);
-      return;
-    }
-
     setSaving(true);
 
-    const payload = {
-      school_id: schoolId,
-      teacher_id,
-      class_id,
-      class_arm_id: class_arm_id || null,
-      session_id,
-    };
+    try {
+      let conflictQuery = supabase
+        .from("form_teacher_assignments")
+        .select("id, class_arm_id")
+        .eq("school_id", schoolId)
+        .eq("class_id", class_id)
+        .eq("session_id", session_id);
 
-    const result = editingFormTeacher
-      ? await supabase
-          .from("form_teacher_assignments")
-          .update(payload)
-          .eq("id", editingFormTeacher.id)
-          .eq("school_id", schoolId)
-      : await supabase
-          .from("form_teacher_assignments")
-          .insert(payload);
+      if (editingFormTeacher) {
+        conflictQuery = conflictQuery.neq(
+          "id",
+          editingFormTeacher.id
+        );
+      }
 
-    if (result.error) {
-      setError(
-        `Unable to save Form Teacher assignment: ${result.error.message}`
+      const {
+        data: existingAssignments,
+        error: conflictCheckError,
+      } = await conflictQuery;
+
+      if (conflictCheckError) {
+        throw new Error(
+          `Unable to verify existing Form Teacher assignments: ${conflictCheckError.message}`
+        );
+      }
+
+      const conflictingAssignment = (
+        existingAssignments ?? []
+      ).find((existing) => {
+        if (!class_arm_id) return true;
+
+        if (!existing.class_arm_id) return true;
+
+        return existing.class_arm_id === class_arm_id;
+      });
+
+      if (conflictingAssignment) {
+        const selectedClass = classById(class_id);
+        const selectedArm = armById(class_arm_id || null);
+        const existingArm = armById(
+          conflictingAssignment.class_arm_id
+        );
+
+        const className = selectedClass?.name ?? "Selected class";
+
+        let message: string;
+
+        if (!class_arm_id) {
+          message = `${className} already has a Form Teacher assignment for ${
+            existingArm
+              ? `Arm ${existingArm.name}`
+              : "the entire class"
+          } in this academic session. Remove the existing assignment before assigning a Form Teacher to the entire class.`;
+        } else if (!conflictingAssignment.class_arm_id) {
+          message = `${className} already has an entire-class Form Teacher assignment for this academic session. Remove that assignment before assigning a Form Teacher to Arm ${selectedArm?.name ?? "selected"}.`;
+        } else {
+          message = `${className} Arm ${selectedArm?.name ?? "selected"} already has a Form Teacher assigned for this academic session. Remove the existing assignment before proceeding.`;
+        }
+
+        setError(message);
+        return;
+      }
+
+      const payload = {
+        school_id: schoolId,
+        teacher_id,
+        class_id,
+        class_arm_id: class_arm_id || null,
+        session_id,
+      };
+
+      const result = editingFormTeacher
+        ? await supabase
+            .from("form_teacher_assignments")
+            .update(payload)
+            .eq("id", editingFormTeacher.id)
+            .eq("school_id", schoolId)
+        : await supabase
+            .from("form_teacher_assignments")
+            .insert(payload);
+
+      if (result.error) {
+        throw new Error(
+          `Unable to save Form Teacher assignment: ${result.error.message}`
+        );
+      }
+
+      setNotice(
+        editingFormTeacher
+          ? "Form Teacher assignment updated successfully."
+          : "Form Teacher assignment created successfully."
       );
+
+      cancelFormTeacherAssignment();
+
+      await loadAssignments();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred while saving the Form Teacher assignment."
+      );
+    } finally {
       setSaving(false);
-      return;
     }
-
-    setNotice(
-      editingFormTeacher
-        ? "Form Teacher assignment updated successfully."
-        : "Form Teacher assignment created successfully."
-    );
-
-    cancelFormTeacherAssignment();
-    await loadAssignments();
-    setSaving(false);
   }
 
   async function deleteSubjectAssignment(
