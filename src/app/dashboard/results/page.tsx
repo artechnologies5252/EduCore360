@@ -8,6 +8,7 @@ type SearchParams = Promise<{
   session?: string;
   term?: string;
   section?: string;
+  submission?: string;
 }>;
 
 type Row = Record<string, any>;
@@ -73,7 +74,6 @@ export default async function ResultsPage({
 
   const supabase = await createClient();
   const params = await searchParams;
-
   const schoolId = context.schoolId;
 
   if (!schoolId) {
@@ -90,37 +90,38 @@ export default async function ResultsPage({
   const isTeacher = context.roleNames.includes("teacher");
   const isStudent = context.roleNames.includes("student");
   const isParent = context.roleNames.includes("parent");
-
   const canOversee = isAdmin || isPrincipal || isVicePrincipal;
 
-  const [sessionsResponse, classesResponse, termsResponse, armsResponse] =
-    await Promise.all([
-      supabase
-        .from("academic_sessions")
-        .select("id, name, start_date, end_date, is_current, status")
-        .eq("school_id", schoolId)
-        .order("created_at", { ascending: false }),
+  const [
+    sessionsResponse,
+    classesResponse,
+    termsResponse,
+    armsResponse,
+  ] = await Promise.all([
+    supabase
+      .from("academic_sessions")
+      .select("id, name, start_date, end_date, is_current, status")
+      .eq("school_id", schoolId)
+      .order("created_at", { ascending: false }),
 
-      supabase
-        .from("classes")
-        .select("id, name, category_id")
-        .eq("school_id", schoolId)
-        .order("name"),
+    supabase
+      .from("classes")
+      .select("id, name, category_id")
+      .eq("school_id", schoolId)
+      .order("name"),
 
-      supabase
-        .from("academic_terms")
-        .select(
-          "id, session_id, name, term_number, start_date, end_date, is_current"
-        )
-        .eq("school_id", schoolId)
-        .order("term_number"),
+    supabase
+      .from("academic_terms")
+      .select("id, session_id, name, term_number, start_date, end_date, is_current")
+      .eq("school_id", schoolId)
+      .order("term_number"),
 
-      supabase
-        .from("class_arms")
-        .select("id, class_id, name")
-        .eq("school_id", schoolId)
-        .order("name"),
-    ]);
+    supabase
+      .from("class_arms")
+      .select("id, class_id, name")
+      .eq("school_id", schoolId)
+      .order("name"),
+  ]);
 
   const sessions = (sessionsResponse.data || []) as Row[];
   const classes = (classesResponse.data || []) as Row[];
@@ -198,6 +199,9 @@ export default async function ResultsPage({
 
   const submissions = (submissionResponse.data || []) as Row[];
 
+  const selectedSubmission =
+    submissions.find((item) => item.id === params.submission) || null;
+
   const getClassName = (classId: string) =>
     classes.find((item) => item.id === classId)?.name || "Unknown class";
 
@@ -223,7 +227,7 @@ export default async function ResultsPage({
   async function createSubmission(formData: FormData) {
     "use server";
 
-    const currentContext = await requireSchoolWorkspaceRole(["teacher"]);
+    await requireSchoolWorkspaceRole(["teacher"]);
 
     const sessionId = String(formData.get("session_id") || "");
     const termId = String(formData.get("term_id") || "");
@@ -246,10 +250,7 @@ export default async function ResultsPage({
       }
     );
 
-    if (error) {
-      throw new Error(messageFromError(error));
-    }
-
+    if (error) throw new Error(messageFromError(error));
     if (data?.success === false) {
       throw new Error(data.message || "The draft could not be created.");
     }
@@ -272,20 +273,273 @@ export default async function ResultsPage({
 
     const { data, error } = await db.rpc(
       "submit_term_class_results",
-      {
-        p_submission_id: submissionId,
-      }
+      { p_submission_id: submissionId }
     );
 
-    if (error) {
-      throw new Error(messageFromError(error));
-    }
-
+    if (error) throw new Error(messageFromError(error));
     if (data?.success === false) {
       throw new Error(data.message || "The results could not be submitted.");
     }
 
     revalidatePath("/dashboard/results");
+  }
+
+  async function saveScore(formData: FormData) {
+    "use server";
+
+    await requireSchoolWorkspaceRole(["teacher"]);
+
+    const submissionId = String(formData.get("submission_id") || "");
+    const studentId = String(formData.get("student_id") || "");
+    const subjectId = String(formData.get("subject_id") || "");
+    const assessmentTypeId = String(formData.get("assessment_type_id") || "");
+    const scoreValue = String(formData.get("score") ?? "").trim();
+    const remarksValue = String(formData.get("remarks") || "").trim();
+
+    if (
+      !submissionId ||
+      !studentId ||
+      !subjectId ||
+      !assessmentTypeId ||
+      scoreValue === ""
+    ) {
+      throw new Error("Complete the score field before saving.");
+    }
+
+    const score = Number(scoreValue);
+
+    if (!Number.isFinite(score) || score < 0) {
+      throw new Error("Enter a valid score.");
+    }
+
+    const db = await createClient();
+
+    const { data, error } = await db.rpc(
+      "save_term_assessment_score",
+      {
+        p_submission_id: submissionId,
+        p_student_id: studentId,
+        p_subject_id: subjectId,
+        p_assessment_type_id: assessmentTypeId,
+        p_score: score,
+        p_remarks: remarksValue || null,
+      }
+    );
+
+    if (error) throw new Error(messageFromError(error));
+    if (data?.success === false) {
+      throw new Error(data.message || "The score could not be saved.");
+    }
+
+    revalidatePath("/dashboard/results");
+  }
+
+  // Load the selected class result draft and its score-entry data.
+  let scoreEntry: {
+    submission: Row;
+    students: Row[];
+    subjects: Row[];
+    components: Row[];
+    assessments: Row[];
+    results: Row[];
+    configuration: Row | null;
+  } | null = null;
+
+  let scoreEntryMessage: string | null = null;
+
+  if (selectedSection === "add-scores" && params.submission && isTeacher) {
+    if (!selectedSubmission) {
+      scoreEntryMessage =
+        "The selected draft could not be found for this academic period, or you do not have access to it.";
+    } else if (
+      !formTeacherAssignments.some(
+        (assignment) =>
+          assignment.class_id === selectedSubmission.class_id &&
+          (!assignment.class_arm_id ||
+            assignment.class_arm_id === selectedSubmission.class_arm_id)
+      )
+    ) {
+      scoreEntryMessage =
+        "Your account is not assigned as Form Teacher for this class or class arm.";
+    } else if (
+      selectedSubmission.status !== "draft" &&
+      selectedSubmission.status !== "returned"
+    ) {
+      scoreEntryMessage =
+        "This submission is not open for score entry. Only draft or returned results can be edited.";
+    } else {
+      const selectedClass = classes.find(
+        (item) => item.id === selectedSubmission.class_id
+      );
+
+      const [enrolmentsResponse, allocationsResponse, configsResponse] =
+        await Promise.all([
+          supabase
+            .from("student_enrolments")
+            .select("student_id")
+            .eq("school_id", schoolId)
+            .eq("session_id", selectedSubmission.session_id)
+            .eq("class_id", selectedSubmission.class_id)
+            .eq("status", "active")
+            .or(
+              `term_id.is.null,term_id.eq.${selectedSubmission.term_id}`
+            )
+            .then(async (response) => {
+              if (selectedSubmission.class_arm_id) {
+                return supabase
+                  .from("student_enrolments")
+                  .select("student_id")
+                  .eq("school_id", schoolId)
+                  .eq("session_id", selectedSubmission.session_id)
+                  .eq("class_id", selectedSubmission.class_id)
+                  .eq("class_arm_id", selectedSubmission.class_arm_id)
+                  .eq("status", "active")
+                  .or(
+                    `term_id.is.null,term_id.eq.${selectedSubmission.term_id}`
+                  );
+              }
+
+              return response;
+            }),
+
+          supabase
+            .from("class_subjects")
+            .select("subject_id, class_arm_id")
+            .eq("school_id", schoolId)
+            .eq("session_id", selectedSubmission.session_id)
+            .eq("class_id", selectedSubmission.class_id),
+
+          supabase
+            .from("assessment_weight_configurations")
+            .select(
+              "id, term_id, class_category_id, class_id, configuration_name, version_number, status"
+            )
+            .eq("school_id", schoolId)
+            .eq("session_id", selectedSubmission.session_id)
+            .eq("status", "active")
+            .is("examination_type_id", null),
+        ]);
+
+      const enrolmentRows = (enrolmentsResponse.data || []) as Row[];
+      const studentIds = [
+        ...new Set(enrolmentRows.map((item) => item.student_id)),
+      ];
+
+      const allocationRows = (
+        allocationsResponse.data || []
+      ).filter(
+        (item: Row) =>
+          item.class_arm_id === null ||
+          item.class_arm_id === selectedSubmission.class_arm_id
+      ) as Row[];
+
+      const subjectIds = [
+        ...new Set(allocationRows.map((item) => item.subject_id)),
+      ];
+
+      const configs = (configsResponse.data || []) as Row[];
+
+      const matchingConfigs = configs
+        .filter(
+          (item) =>
+            (item.term_id === null ||
+              item.term_id === selectedSubmission.term_id) &&
+            (item.class_id === null ||
+              item.class_id === selectedSubmission.class_id) &&
+            (item.class_category_id === null ||
+              item.class_category_id === selectedClass?.category_id)
+        )
+        .sort((a, b) => {
+          const specificity = (item: Row) =>
+            (item.term_id ? 4 : 0) +
+            (item.class_id ? 2 : 0) +
+            (item.class_category_id ? 1 : 0);
+
+          return (
+            specificity(b) - specificity(a) ||
+            Number(b.version_number || 0) -
+              Number(a.version_number || 0)
+          );
+        });
+
+      const configuration = matchingConfigs[0] || null;
+
+      if (!configuration) {
+        scoreEntryMessage =
+          "No active assessment configuration was found for this class, session and term. Ask the School Admin to activate the appropriate assessment configuration.";
+      } else if (studentIds.length === 0) {
+        scoreEntryMessage =
+          "There are no active student enrolments for this class arm in the selected academic period.";
+      } else if (subjectIds.length === 0) {
+        scoreEntryMessage =
+          "No subjects have been allocated to this class or class arm for the selected session.";
+      } else {
+        const [
+          studentsResponse,
+          subjectsResponse,
+          componentsResponse,
+          assessmentsResponse,
+          resultsResponse,
+        ] = await Promise.all([
+          supabase
+            .from("students")
+            .select("id, admission_number, first_name, middle_name, last_name")
+            .eq("school_id", schoolId)
+            .in("id", studentIds)
+            .order("last_name"),
+
+          supabase
+            .from("subjects")
+            .select("id, name, code")
+            .eq("school_id", schoolId)
+            .in("id", subjectIds)
+            .order("name"),
+
+          supabase
+            .from("assessment_weight_configuration_items")
+            .select(
+              "id, assessment_type_id, component_name_snapshot, maximum_score, weight_percentage, display_order, is_active"
+            )
+            .eq("configuration_id", configuration.id)
+            .eq("school_id", schoolId)
+            .eq("is_active", true)
+            .order("display_order"),
+
+          supabase
+            .from("term_student_assessments")
+            .select(
+              "id, submission_id, student_id, subject_id, assessment_type_id, score, maximum_score, weight_percentage, remarks"
+            )
+            .eq("school_id", schoolId)
+            .eq("submission_id", selectedSubmission.id),
+
+          supabase
+            .from("term_student_results")
+            .select(
+              "id, student_id, subject_id, total_score, grade, remarks, calculated_at"
+            )
+            .eq("school_id", schoolId)
+            .eq("submission_id", selectedSubmission.id),
+        ]);
+
+        const componentRows = (componentsResponse.data || []) as Row[];
+
+        if (componentRows.length === 0) {
+          scoreEntryMessage =
+            "The active assessment configuration has no active score components.";
+        } else {
+          scoreEntry = {
+            submission: selectedSubmission,
+            students: (studentsResponse.data || []) as Row[],
+            subjects: (subjectsResponse.data || []) as Row[],
+            components: componentRows,
+            assessments: (assessmentsResponse.data || []) as Row[],
+            results: (resultsResponse.data || []) as Row[],
+            configuration,
+          };
+        }
+      }
+    }
   }
 
   const draftCount = submissions.filter(
@@ -300,13 +554,15 @@ export default async function ResultsPage({
     (item) => item.status === "returned"
   ).length;
 
-  const sectionUrl = (section: string) => {
+  const sectionUrl = (section: string, submissionId?: string) => {
     const query = new URLSearchParams();
 
     if (selectedSession) query.set("session", selectedSession.id);
     if (selectedTerm) query.set("term", selectedTerm.id);
 
     query.set("section", section);
+
+    if (submissionId) query.set("submission", submissionId);
 
     return `/dashboard/results?${query.toString()}`;
   };
@@ -455,10 +711,7 @@ export default async function ResultsPage({
                         label: "Subject assignments",
                         value: subjectTeacherAssignments.length,
                       },
-                      {
-                        label: "Draft submissions",
-                        value: draftCount,
-                      },
+                      { label: "Draft submissions", value: draftCount },
                       {
                         label: "Submitted / returned",
                         value: `${submittedCount} / ${returnedCount}`,
@@ -506,7 +759,6 @@ export default async function ResultsPage({
                                 <p className="font-medium text-slate-800">
                                   {getClassName(assignment.class_id)}
                                 </p>
-
                                 <p className="mt-1 text-xs text-slate-500">
                                   {assignment.class_arm_id
                                     ? getArmName(assignment.class_arm_id)
@@ -537,7 +789,6 @@ export default async function ResultsPage({
                                 <p className="font-medium text-slate-800">
                                   {getClassName(assignment.class_id)}
                                 </p>
-
                                 <p className="mt-1 text-xs text-slate-500">
                                   {getArmName(assignment.class_arm_id)}
                                 </p>
@@ -552,20 +803,272 @@ export default async function ResultsPage({
               )}
 
               {selectedSection === "add-scores" && (
-                <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                  <h2 className="text-lg font-semibold text-slate-900">
-                    Add Scores
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Score entry will use the active assessment configuration
-                    for the selected session, term and class.
-                  </p>
-                  <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-                    First create or open a class result draft in the Submit
-                    Results section. The next implementation step will connect
-                    the configured score components and student score-entry
-                    grid to the draft.
-                  </p>
+                <section className="space-y-5">
+                  {scoreEntryMessage && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                      {scoreEntryMessage}
+                    </div>
+                  )}
+
+                  {!params.submission && (
+                    <div className="rounded-xl border border-line bg-white p-5 shadow-soft">
+                      <h2 className="text-lg font-semibold text-slate-900">
+                        Add Scores
+                      </h2>
+                      <p className="mt-2 text-sm text-slate-500">
+                        Open a class result draft from the Submit Results
+                        section to load its students, allocated subjects and
+                        configured assessment components.
+                      </p>
+                      <Link
+                        href={sectionUrl("submit")}
+                        className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                      >
+                        Go to Submit Results
+                      </Link>
+                    </div>
+                  )}
+
+                  {scoreEntry && (
+                    <div className="space-y-5">
+                      <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <h2 className="text-xl font-semibold text-slate-900">
+                              Add Scores
+                            </h2>
+                            <p className="mt-1 text-sm text-slate-500">
+                              {getClassName(scoreEntry.submission.class_id)} ·{" "}
+                              {getArmName(scoreEntry.submission.class_arm_id)}
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                              {selectedSession.name} · {selectedTerm.name}
+                            </p>
+                          </div>
+                          <Status value={scoreEntry.submission.status} />
+                        </div>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                          <div className="rounded-lg bg-slate-50 p-3">
+                            <p className="text-xs text-slate-500">Students</p>
+                            <p className="mt-1 text-xl font-semibold">
+                              {scoreEntry.students.length}
+                            </p>
+                          </div>
+                          <div className="rounded-lg bg-slate-50 p-3">
+                            <p className="text-xs text-slate-500">Subjects</p>
+                            <p className="mt-1 text-xl font-semibold">
+                              {scoreEntry.subjects.length}
+                            </p>
+                          </div>
+                          <div className="rounded-lg bg-slate-50 p-3">
+                            <p className="text-xs text-slate-500">
+                              Score components
+                            </p>
+                            <p className="mt-1 text-xl font-semibold">
+                              {scoreEntry.components.length}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+                          Assessment configuration:{" "}
+                          {scoreEntry.configuration?.configuration_name}. Each
+                          score is automatically validated against its
+                          configured maximum and weighting.
+                        </div>
+                      </div>
+
+                      {scoreEntry.subjects.map((subject) => (
+                        <section
+                          key={subject.id}
+                          className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft"
+                        >
+                          <div className="border-b border-line p-5">
+                            <h3 className="font-semibold text-slate-900">
+                              {subject.name}
+                              {subject.code ? ` (${subject.code})` : ""}
+                            </h3>
+                            <p className="mt-1 text-xs text-slate-500">
+                              Enter each configured component for every
+                              student. Saving all required components triggers
+                              automatic result calculation.
+                            </p>
+                          </div>
+
+                          <div className="overflow-x-auto">
+                            <table className="w-full min-w-[900px] text-left text-sm">
+                              <thead className="bg-slate-50 text-xs text-slate-500">
+                                <tr>
+                                  <th className="px-4 py-3">Student</th>
+                                  {scoreEntry.components.map((component) => (
+                                    <th
+                                      key={component.id}
+                                      className="px-4 py-3"
+                                    >
+                                      <div className="font-semibold text-slate-700">
+                                        {component.component_name_snapshot}
+                                      </div>
+                                      <div className="mt-1 font-normal">
+                                        Max: {component.maximum_score} · Weight:{" "}
+                                        {component.weight_percentage}%
+                                      </div>
+                                    </th>
+                                  ))}
+                                  <th className="px-4 py-3">Total</th>
+                                  <th className="px-4 py-3">Grade</th>
+                                </tr>
+                              </thead>
+
+                              <tbody className="divide-y divide-line">
+                                {scoreEntry.students.map((student) => {
+                                  const result = scoreEntry!.results.find(
+                                    (item) =>
+                                      item.student_id === student.id &&
+                                      item.subject_id === subject.id
+                                  );
+
+                                  return (
+                                    <tr key={student.id}>
+                                      <td className="px-4 py-4 align-top">
+                                        <div className="font-medium text-slate-800">
+                                          {student.last_name}{" "}
+                                          {student.first_name}{" "}
+                                          {student.middle_name || ""}
+                                        </div>
+                                        <div className="mt-1 text-xs text-slate-500">
+                                          {student.admission_number}
+                                        </div>
+                                      </td>
+
+                                      {scoreEntry!.components.map(
+                                        (component) => {
+                                          const saved =
+                                            scoreEntry!.assessments.find(
+                                              (item) =>
+                                                item.student_id ===
+                                                  student.id &&
+                                                item.subject_id ===
+                                                  subject.id &&
+                                                item.assessment_type_id ===
+                                                  component.assessment_type_id
+                                            );
+
+                                          return (
+                                            <td
+                                              key={component.id}
+                                              className="px-4 py-4 align-top"
+                                            >
+                                              <form
+                                                action={saveScore}
+                                                className="min-w-[150px] space-y-2"
+                                              >
+                                                <input
+                                                  type="hidden"
+                                                  name="submission_id"
+                                                  value={
+                                                    scoreEntry!.submission.id
+                                                  }
+                                                />
+                                                <input
+                                                  type="hidden"
+                                                  name="student_id"
+                                                  value={student.id}
+                                                />
+                                                <input
+                                                  type="hidden"
+                                                  name="subject_id"
+                                                  value={subject.id}
+                                                />
+                                                <input
+                                                  type="hidden"
+                                                  name="assessment_type_id"
+                                                  value={
+                                                    component.assessment_type_id
+                                                  }
+                                                />
+
+                                                <input
+                                                  type="number"
+                                                  name="score"
+                                                  min="0"
+                                                  max={component.maximum_score}
+                                                  step="0.01"
+                                                  required
+                                                  defaultValue={
+                                                    saved?.score ?? ""
+                                                  }
+                                                  placeholder={`Max ${component.maximum_score}`}
+                                                  className="w-full rounded-lg border border-line px-2.5 py-2 text-sm"
+                                                />
+
+                                                <input
+                                                  type="text"
+                                                  name="remarks"
+                                                  defaultValue={
+                                                    saved?.remarks || ""
+                                                  }
+                                                  placeholder="Optional remark"
+                                                  className="w-full rounded-lg border border-line px-2.5 py-2 text-xs"
+                                                />
+
+                                                <button
+                                                  type="submit"
+                                                  className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white hover:opacity-90"
+                                                >
+                                                  Save score
+                                                </button>
+                                              </form>
+                                            </td>
+                                          );
+                                        }
+                                      )}
+
+                                      <td className="px-4 py-4 font-semibold text-slate-800">
+                                        {result?.calculated_at
+                                          ? Number(result.total_score).toFixed(2)
+                                          : "Pending"}
+                                      </td>
+                                      <td className="px-4 py-4">
+                                        {result?.calculated_at ? (
+                                          <Status value={result.grade} />
+                                        ) : (
+                                          <span className="text-xs text-slate-400">
+                                            Pending
+                                          </span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </section>
+                      ))}
+
+                      <div className="flex flex-wrap gap-3">
+                        <Link
+                          href={sectionUrl(
+                            "submit",
+                            scoreEntry.submission.id
+                          )}
+                          className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-slate-700"
+                        >
+                          Back to Submit Results
+                        </Link>
+                        <Link
+                          href={sectionUrl(
+                            "preview",
+                            scoreEntry.submission.id
+                          )}
+                          className="rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                        >
+                          Preview Result
+                        </Link>
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
 
@@ -575,12 +1078,9 @@ export default async function ResultsPage({
                     Subjects Spreadsheet
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    The spreadsheet will display students against subjects
-                    allocated to their exact class and class arm.
-                  </p>
-                  <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-                    This section will be connected to the term-based score
-                    records after the score-entry grid is implemented.
+                    The spreadsheet view will provide a consolidated
+                    student-by-subject score-entry layout. Individual
+                    component score entry is available in Add Scores.
                   </p>
                 </section>
               )}
@@ -595,9 +1095,9 @@ export default async function ResultsPage({
                     assessments.
                   </p>
                   <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
-                    These ratings will remain optional. Missing ratings will
-                    never prevent score calculation, result preview,
-                    submission or publication.
+                    These ratings remain optional. Missing ratings will never
+                    prevent score calculation, result preview, submission or
+                    publication.
                   </div>
                 </section>
               )}
@@ -608,14 +1108,18 @@ export default async function ResultsPage({
                     Preview Result
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    Review calculated subject totals, grades and student
-                    performance before submission.
+                    Calculated results are displayed beside each student in
+                    Add Scores. A full class result preview will be connected
+                    separately.
                   </p>
-                  <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-                    The preview will read automatically calculated
-                    term_student_results. Teachers will not manually calculate
-                    or publish results.
-                  </p>
+                  {params.submission && (
+                    <Link
+                      href={sectionUrl("add-scores", params.submission)}
+                      className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                    >
+                      View calculated scores
+                    </Link>
+                  )}
                 </section>
               )}
 
@@ -625,7 +1129,6 @@ export default async function ResultsPage({
                     <h2 className="text-lg font-semibold text-slate-900">
                       Submit Results
                     </h2>
-
                     <p className="mt-1 text-sm text-slate-500">
                       Create a draft for each assigned class or class arm.
                       Submit completed results for School Admin review.
@@ -669,7 +1172,6 @@ export default async function ResultsPage({
                                         <p className="text-sm font-medium text-slate-800">
                                           {arm.name}
                                         </p>
-
                                         <div className="mt-2">
                                           <Status
                                             value={
@@ -678,7 +1180,6 @@ export default async function ResultsPage({
                                             }
                                           />
                                         </div>
-
                                         {submission?.review_comment && (
                                           <p className="mt-2 text-xs text-amber-700">
                                             Admin feedback:{" "}
@@ -710,7 +1211,6 @@ export default async function ResultsPage({
                                               name="class_arm_id"
                                               value={armId || ""}
                                             />
-
                                             <button
                                               type="submit"
                                               className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
@@ -720,21 +1220,18 @@ export default async function ResultsPage({
                                           </form>
                                         )}
 
-                                        {submission?.status === "draft" && (
+                                        {(submission?.status === "draft" ||
+                                          submission?.status === "returned") && (
                                           <Link
-                                            href={sectionUrl("add-scores")}
+                                            href={sectionUrl(
+                                              "add-scores",
+                                              submission.id
+                                            )}
                                             className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                                           >
-                                            Open score entry
-                                          </Link>
-                                        )}
-
-                                        {submission?.status === "returned" && (
-                                          <Link
-                                            href={sectionUrl("add-scores")}
-                                            className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100"
-                                          >
-                                            Correct returned results
+                                            {submission.status === "returned"
+                                              ? "Correct returned results"
+                                              : "Open score entry"}
                                           </Link>
                                         )}
 
@@ -746,7 +1243,6 @@ export default async function ResultsPage({
                                               name="submission_id"
                                               value={submission.id}
                                             />
-
                                             <button
                                               type="submit"
                                               className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
