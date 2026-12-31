@@ -10,6 +10,12 @@ export type UserRoleRecord = {
   description: string | null;
 };
 
+export type SchoolRecord = {
+  id: string;
+  name: string;
+  code: string | null;
+};
+
 export type UserRecord = {
   id: string;
   auth_user_id: string;
@@ -64,7 +70,8 @@ export default async function UsersRolesPage() {
 
     admin
       .from("schools")
-      .select("id, name, code"),
+      .select("id, name, code")
+      .order("name"),
   ]);
 
   if (profilesResult.error) {
@@ -75,7 +82,6 @@ export default async function UsersRolesPage() {
     throw new Error("Unable to load user roles and school information.");
   }
 
-  // Retrieve email addresses from Supabase Auth.
   const authUsers: {
     id: string;
     email?: string;
@@ -151,12 +157,18 @@ export default async function UsersRolesPage() {
     created_at: profile.created_at,
   }));
 
+  const schools: SchoolRecord[] = schoolsResult.data.map((school) => ({
+    id: school.id,
+    name: school.name,
+    code: school.code,
+  }));
+
   return (
     <UsersRolesClient
       users={users}
       availableRoles={rolesResult.data}
-      totalSchools={schoolsResult.data.length}
+      totalSchools={schools.length}
+      schools={schools}
     />
   );
 }
-
