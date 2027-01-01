@@ -28,7 +28,10 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
-import { createTeacherLoginAccount } from "@/app/dashboard/teachers/actions";
+import {
+  createTeacherLoginAccount,
+  registerTeacherWithLoginAccount,
+} from "@/app/dashboard/teachers/actions";
 
 type TeacherStatus = "active" | "inactive" | "suspended" | "retired";
 
@@ -622,24 +625,113 @@ export default function TeachersWorkspace({
     }
   }
 
-  async function saveTeacher(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+ 
+async function saveTeacher(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
 
-    if (!schoolId || !canManage) return;
+  if (!schoolId || !canManage) return;
 
-    const firstName = form.first_name.trim();
-    const lastName = form.last_name.trim();
+  const firstName = form.first_name.trim();
+  const lastName = form.last_name.trim();
 
-    if (!firstName || !lastName) {
-      setError("First name and last name are required.");
-      return;
+  if (!firstName || !lastName) {
+    setError("First name and last name are required.");
+    return;
+  }
+
+  setSaving(true);
+  setError("");
+  setNotice("");
+  setTeacherCredentials(null);
+
+  try {
+    if (editing) {
+      const now = new Date().toISOString();
+
+      const payload = {
+        first_name: firstName,
+        last_name: lastName,
+        middle_name: form.middle_name.trim() || null,
+        email: form.email.trim() || null,
+        phone: form.phone.trim() || null,
+        qualification: form.qualification.trim() || null,
+        specialization: form.specialization.trim() || null,
+        employment_date: form.employment_date || null,
+        status: form.status,
+        updated_at: now,
+      };
+
+      const { error: updateError } = await supabase
+        .from("teachers")
+        .update(payload)
+        .eq("id", editing.id)
+        .eq("school_id", schoolId);
+
+      if (updateError) {
+        setError(updateError.message);
+        return;
+      }
+
+      setNotice(
+        `Teacher record updated successfully. Employee number: ${editing.employee_number}`
+      );
+    } else {
+      const result = await registerTeacherWithLoginAccount({
+        first_name: firstName,
+        last_name: lastName,
+        middle_name: form.middle_name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        qualification: form.qualification.trim(),
+        specialization: form.specialization.trim(),
+        employment_date: form.employment_date,
+        status: form.status,
+      });
+
+      if (!result.success) {
+        setError(result.message);
+        return;
+      }
+
+      if (!result.loginId || !result.temporaryPassword) {
+        setError(
+          "Teacher registration succeeded, but the login credentials could not be retrieved. Contact the system administrator before sharing login details."
+        );
+
+        await loadTeachers();
+        setModalOpen(false);
+        return;
+      }
+
+      setTeacherCredentials({
+        teacherName: [
+          firstName,
+          form.middle_name.trim(),
+          lastName,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        loginId: result.loginId,
+        temporaryPassword: result.temporaryPassword,
+      });
+
+      setNotice(
+        "Teacher registered successfully. The login account has also been created and linked."
+      );
     }
 
-    setSaving(true);
-    setError("");
-    setNotice("");
-
-    const now = new Date().toISOString();
+    setModalOpen(false);
+    await loadTeachers();
+  } catch (err) {
+    setError(
+      err instanceof Error
+        ? err.message
+        : "An unexpected error occurred while saving the teacher record."
+    );
+  } finally {
+    setSaving(false);
+  }
+}
 
     const payload = {
       first_name: firstName,
