@@ -152,12 +152,12 @@ export default async function ResultsPage({
   let formTeacherAssignments: Row[] = [];
   let subjectTeacherAssignments: Row[] = [];
 
-  if (isTeacher && context.userId && selectedSession) {
+  if (isTeacher && context.profileId && selectedSession) {
     const { data: teacher } = await supabase
       .from("teachers")
       .select("id")
       .eq("school_id", schoolId)
-      .eq("user_id", context.userId)
+      .eq("user_id", context.profileId)
       .eq("status", "active")
       .maybeSingle();
 
