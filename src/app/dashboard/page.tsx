@@ -123,6 +123,21 @@ export default async function DashboardPage() {
   const isVicePrincipal = roleNames.includes("vice_principal");
   const isTeacher = roleNames.includes("teacher");
 
+  // TEMPORARY DIAGNOSTIC: remove after identifying the issue.
+  console.log("[EduCore360 Dashboard Diagnostic]", {
+    authUserId: user.id,
+    profileId: profile.id,
+    profileStatus: profile.status,
+    schoolId: profile.school_id,
+    roleIds,
+    roleNames,
+    isTeacher,
+    isSchoolAdmin,
+    isPrincipal,
+    isVicePrincipal,
+    isSuperAdmin,
+  });
+
   // Platform-wide administrator dashboard
   if (isSuperAdmin) {
     return (
