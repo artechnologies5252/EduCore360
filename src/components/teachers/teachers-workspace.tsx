@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
+import { createTeacherLoginAccount } from "@/app/dashboard/teachers/actions";
 
 type TeacherStatus = "active" | "inactive" | "suspended" | "retired";
 
@@ -47,6 +48,12 @@ type Teacher = {
   status: TeacherStatus;
   created_at: string;
   updated_at: string;
+};
+
+type TeacherCredentials = {
+  teacherName: string;
+  loginId: string;
+  temporaryPassword: string;
 };
 
 type TeacherForm = {
@@ -226,6 +233,9 @@ export default function TeachersWorkspace({
   const [loadingAssignments, setLoadingAssignments] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState("");
+  const [creatingAccountId, setCreatingAccountId] = useState("");
+  const [teacherCredentials, setTeacherCredentials] =
+    useState<TeacherCredentials | null>(null);
 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -561,6 +571,55 @@ export default function TeachersWorkspace({
     setError("");
     setNotice("");
     setModalOpen(true);
+  }
+
+  async function handleCreateTeacherAccount(teacher: Teacher) {
+    if (!canManage || teacher.user_id || teacher.status !== "active") return;
+
+    const confirmed = window.confirm(
+      `Create a login account for ${teacherName(teacher)}?\\n\\nTheir Employee Number (${teacher.employee_number}) will be their login ID.`
+    );
+
+    if (!confirmed) return;
+
+    setCreatingAccountId(teacher.id);
+    setError("");
+    setNotice("");
+    setTeacherCredentials(null);
+
+    try {
+      const result = await createTeacherLoginAccount(teacher.id);
+
+      if (!result.success) {
+        setError(result.message);
+        return;
+      }
+
+      if (!result.loginId || !result.temporaryPassword) {
+        setError(
+          "The account was created, but the temporary login credentials were not returned. Contact the system administrator before sharing login details."
+        );
+        await loadTeachers();
+        return;
+      }
+
+      setTeacherCredentials({
+        teacherName: teacherName(teacher),
+        loginId: result.loginId,
+        temporaryPassword: result.temporaryPassword,
+      });
+
+      setNotice(result.message);
+      await loadTeachers();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to create the teacher login account."
+      );
+    } finally {
+      setCreatingAccountId("");
+    }
   }
 
   async function saveTeacher(event: FormEvent<HTMLFormElement>) {
@@ -1141,6 +1200,51 @@ export default function TeachersWorkspace({
         />
       )}
 
+      {teacherCredentials && (
+        <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+          <div className="flex items-start gap-3">
+            <Check size={20} className="mt-0.5 shrink-0 text-emerald-700" />
+            <div className="min-w-0 flex-1">
+              <h2 className="font-semibold text-emerald-900">
+                Teacher login account created
+              </h2>
+              <p className="mt-1 text-sm text-emerald-800">
+                Share these credentials securely with {teacherCredentials.teacherName}.
+                The temporary password will only be displayed here once.
+              </p>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-emerald-200 bg-white p-3">
+                  <p className="text-xs font-medium text-muted">Employee Number / Login ID</p>
+                  <p className="mt-1 break-all font-semibold text-foreground">
+                    {teacherCredentials.loginId}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-white p-3">
+                  <p className="text-xs font-medium text-muted">Temporary password</p>
+                  <p className="mt-1 break-all font-mono font-semibold text-foreground">
+                    {teacherCredentials.temporaryPassword}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-emerald-800">
+                  Keep these details private. Do not send them in a public group.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTeacherCredentials(null)}
+                  className="rounded-lg border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                >
+                  Close credentials
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       <div className="flex flex-wrap gap-2 border-b border-line">
         {tabs.map((tab) => (
           <button
@@ -1336,14 +1440,40 @@ export default function TeachersWorkspace({
 
                             <td className="px-5 py-4 text-right">
                               {canManage && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditTeacher(teacher)}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
-                                >
-                                  <Edit2 size={14} />
-                                  Edit
-                                </button>
+                                <div className="flex flex-wrap justify-end gap-2">
+                                  {!teacher.user_id && teacher.status === "active" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleCreateTeacherAccount(teacher)}
+                                      disabled={creatingAccountId === teacher.id}
+                                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
+                                    >
+                                      {creatingAccountId === teacher.id ? (
+                                        <Loader2 size={14} className="animate-spin" />
+                                      ) : (
+                                        <UserCheck size={14} />
+                                      )}
+                                      {creatingAccountId === teacher.id
+                                        ? "Creating..."
+                                        : "Create login"}
+                                    </button>
+                                  )}
+
+                                  {teacher.user_id && (
+                                    <span className="inline-flex items-center rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+                                      Account linked
+                                    </span>
+                                  )}
+
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditTeacher(teacher)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-medium hover:bg-canvas"
+                                  >
+                                    <Edit2 size={14} />
+                                    Edit
+                                  </button>
+                                </div>
                               )}
                             </td>
                           </tr>
