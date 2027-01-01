@@ -119,6 +119,9 @@ export default async function DashboardPage() {
 
   const isSuperAdmin = roleNames.includes("super_admin");
   const isSchoolAdmin = roleNames.includes("school_admin");
+  const isPrincipal = roleNames.includes("principal");
+  const isVicePrincipal = roleNames.includes("vice_principal");
+  const isTeacher = roleNames.includes("teacher");
 
   // Platform-wide administrator dashboard
   if (isSuperAdmin) {
@@ -255,6 +258,15 @@ export default async function DashboardPage() {
         </section>
       </div>
     );
+  }
+
+  // Route teachers directly to the existing Teacher Console.
+  // School leadership accounts retain access to the normal dashboard.
+  const hasSchoolLeadershipRole =
+    isSchoolAdmin || isPrincipal || isVicePrincipal;
+
+  if (isTeacher && !hasSchoolLeadershipRole) {
+    redirect("/dashboard/results");
   }
 
   // School administrator and other school workspace users
