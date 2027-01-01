@@ -3,6 +3,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSchoolWorkspaceRole } from "@/lib/auth/require-user-context";
+import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type TeacherAccountResult = {
@@ -321,10 +322,16 @@ export async function registerTeacherWithLoginAccount(
       };
     }
 
-    const admin = createAdminClient();
+    // IMPORTANT:
+    // Use the authenticated server client for teacher insertion.
+    // This preserves auth.uid() for the employee-number trigger
+    // and allows the existing teachers RLS policy to authorize
+    // the School Admin or Principal.
+    const supabase = await createClient();
+
     const now = new Date().toISOString();
 
-    const { data: teacher, error: insertError } = await admin
+    const { data: teacher, error: insertError } = await supabase
       .from("teachers")
       .insert({
         school_id: schoolId,
@@ -355,7 +362,8 @@ export async function registerTeacherWithLoginAccount(
           insertError?.code === "23505"
             ? "An Employee Number conflict occurred. Please try again."
             : `Unable to register teacher: ${
-                insertError?.message || "The teacher record could not be saved."
+                insertError?.message ||
+                "The teacher record could not be saved."
               }`,
       };
     }
@@ -363,6 +371,8 @@ export async function registerTeacherWithLoginAccount(
     createdTeacherId = teacher.id;
 
     if (!teacher.employee_number?.trim()) {
+      const admin = createAdminClient();
+
       await admin
         .from("teachers")
         .delete()
@@ -378,12 +388,16 @@ export async function registerTeacherWithLoginAccount(
       };
     }
 
+    // Service-role client is used only for account provisioning
+    // after the authenticated teacher record has been created.
     const accountResult = await provisionTeacherAccount(
       teacher,
       schoolId
     );
 
     if (!accountResult.success) {
+      const admin = createAdminClient();
+
       const { error: rollbackError } = await admin
         .from("teachers")
         .delete()
@@ -391,7 +405,10 @@ export async function registerTeacherWithLoginAccount(
         .eq("school_id", schoolId);
 
       if (rollbackError) {
-        console.error("Teacher registration rollback error:", rollbackError);
+        console.error(
+          "Teacher registration rollback error:",
+          rollbackError
+        );
       }
 
       createdTeacherId = null;
@@ -425,7 +442,10 @@ export async function registerTeacherWithLoginAccount(
           .delete()
           .eq("id", createdTeacherId);
       } catch (rollbackError) {
-        console.error("Teacher record rollback error:", rollbackError);
+        console.error(
+          "Teacher record rollback error:",
+          rollbackError
+        );
       }
     }
 
