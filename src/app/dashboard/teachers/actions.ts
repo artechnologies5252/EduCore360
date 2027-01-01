@@ -222,9 +222,12 @@ async function provisionTeacherAccount(
       };
     }
 
+    // Link the teacher to the application profile ID.
+    // teachers.user_id references user_profiles.id,
+    // not auth.users.id.
     const { data: linkedTeacher, error: linkError } = await admin
       .from("teachers")
-      .update({ user_id: createdAuthUserId })
+      .update({ user_id: createdProfileId })
       .eq("id", teacher.id)
       .eq("school_id", schoolId)
       .is("user_id", null)
@@ -322,8 +325,7 @@ export async function registerTeacherWithLoginAccount(
       };
     }
 
-    // IMPORTANT:
-    // Use the authenticated server client for teacher insertion.
+    // Use the authenticated client for teacher insertion.
     // This preserves auth.uid() for the employee-number trigger
     // and allows the existing teachers RLS policy to authorize
     // the School Admin or Principal.
@@ -388,8 +390,7 @@ export async function registerTeacherWithLoginAccount(
       };
     }
 
-    // Service-role client is used only for account provisioning
-    // after the authenticated teacher record has been created.
+    // Use service-role client for account provisioning only.
     const accountResult = await provisionTeacherAccount(
       teacher,
       schoolId
