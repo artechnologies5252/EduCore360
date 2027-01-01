@@ -747,7 +747,8 @@ async function saveTeacher(event: FormEvent<HTMLFormElement>) {
     };
 
     if (editing) {
-      const { error: updateError } = await supabase
+      async function saveTeacher(event: FormEvent<HTMLFormElement>) {
+        const { error: updateError } = await supabase
         .from("teachers")
         .update(payload)
         .eq("id", editing.id)
