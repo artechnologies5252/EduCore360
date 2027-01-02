@@ -208,12 +208,19 @@ export default async function ResultsPage({
 
   const getArmName = (armId: string | null) => {
     if (!armId) return "Class level / No arm";
-    return arms.find((item) => item.id === armId)?.name || "Unknown arm";
+    return arms.find((arm) => arm.id === armId)?.name || "Unknown arm";
   };
 
+  // Updated: resolve Form Teacher assignment to the correct class arms.
   function getAssignmentUnits(assignment: Row) {
     if (assignment.class_arm_id) {
-      return arms.filter((arm) => arm.id === assignment.class_arm_id);
+      const assignedArm = arms.find(
+        (arm) =>
+          arm.id === assignment.class_arm_id &&
+          arm.class_id === assignment.class_id
+      );
+
+      return assignedArm ? [assignedArm] : [];
     }
 
     const classArms = arms.filter(
@@ -222,7 +229,13 @@ export default async function ResultsPage({
 
     return classArms.length > 0
       ? classArms
-      : [{ id: null, class_id: assignment.class_id, name: "Class level" }];
+      : [
+          {
+            id: null,
+            class_id: assignment.class_id,
+            name: "Class level",
+          },
+        ];
   }
 
   async function createSubmission(formData: FormData) {
