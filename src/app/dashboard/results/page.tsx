@@ -1,5 +1,6 @@
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requireSchoolWorkspaceRole } from "@/lib/auth/require-user-context";
@@ -250,12 +251,21 @@ export default async function ResultsPage({
       }
     );
 
-    if (error) throw new Error(messageFromError(error));
-    if (data?.success === false) {
-      throw new Error(data.message || "The draft could not be created.");
+    if (error) {
+      throw new Error(`Draft creation failed: ${error.message}`);
+    }
+
+    if (!data?.success || !data?.submission_id) {
+      throw new Error(
+        data?.message || "The database did not return a valid draft ID."
+      );
     }
 
     revalidatePath("/dashboard/results");
+
+    redirect(
+      `/dashboard/results?session=${encodeURIComponent(sessionId)}&term=${encodeURIComponent(termId)}&section=submit`
+    );
   }
 
   async function submitResults(formData: FormData) {
