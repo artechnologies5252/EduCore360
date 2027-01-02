@@ -11,6 +11,7 @@ export type UserContext = {
   userId: string;
   profileId: string;
   email: string | null;
+  fullName: string | null;
   schoolId: string | null;
   roleNames: string[];
   roleAssignments: RoleAssignment[];
@@ -38,7 +39,9 @@ export async function getUserContext(): Promise<UserContext | null> {
     error: profileError,
   } = await supabase
     .from("user_profiles")
-    .select("id, school_id, status")
+    .select(
+      "id, school_id, first_name, middle_name, last_name, status"
+    )
     .eq("auth_user_id", authUserId)
     .maybeSingle();
 
@@ -49,6 +52,15 @@ export async function getUserContext(): Promise<UserContext | null> {
   ) {
     return null;
   }
+
+  const fullName = [
+    profile.first_name,
+    profile.middle_name,
+    profile.last_name,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
 
   // 3. Retrieve all role assignments.
   const {
@@ -105,7 +117,6 @@ export async function getUserContext(): Promise<UserContext | null> {
       continue;
     }
 
-    // Super Admin must be a platform-level assignment.
     if (roleName === "super_admin") {
       if (assignment.school_id !== null) {
         continue;
@@ -120,7 +131,6 @@ export async function getUserContext(): Promise<UserContext | null> {
       continue;
     }
 
-    // Every ordinary role must belong to the user's school.
     if (
       !profile.school_id ||
       assignment.school_id !== profile.school_id
@@ -139,12 +149,10 @@ export async function getUserContext(): Promise<UserContext | null> {
     (assignment) => assignment.roleName === "super_admin"
   );
 
-  // Super Admin accounts are separate from school accounts.
   if (isSuperAdmin && profile.school_id !== null) {
     return null;
   }
 
-  // A non-Super Admin must belong to exactly one school.
   if (!isSuperAdmin && !profile.school_id) {
     return null;
   }
@@ -163,6 +171,7 @@ export async function getUserContext(): Promise<UserContext | null> {
     userId: authUserId,
     profileId: profile.id,
     email: authData.user.email ?? null,
+    fullName: fullName || null,
     schoolId: profile.school_id ?? null,
     roleNames,
     roleAssignments,
