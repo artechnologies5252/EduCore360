@@ -665,639 +665,668 @@ export default async function ResultsPage({
           and at least one term before managing results.
         </div>
       ) : (
-        <>
+        <div
+          className={
+            isTeacher
+              ? "grid items-start gap-5 lg:grid-cols-[240px_minmax(0,1fr)]"
+              : "space-y-5"
+          }
+        >
           {isTeacher && (
-            <nav className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-              {teacherSections.map((section) => (
-                <Link
-                  key={section.id}
-                  href={sectionUrl(section.id)}
-                  className={`rounded-xl border p-3 transition ${
-                    selectedSection === section.id
-                      ? "border-brand bg-brand/5 text-brand"
-                      : "border-line bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  <span className="block text-xs font-semibold opacity-60">
-                    {section.number}
-                  </span>
-                  <span className="mt-1 block text-sm font-semibold">
-                    {section.label}
-                  </span>
-                </Link>
-              ))}
-            </nav>
-          )}
+            <aside className="rounded-2xl border border-line bg-white p-3 shadow-soft lg:sticky lg:top-5">
+              <div className="mb-3 border-b border-line px-3 pb-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Teacher Workspace
+                </p>
+                <h2 className="mt-1 text-base font-semibold text-slate-900">
+                  Results Console
+                </h2>
+              </div>
 
-          {isTeacher && !teacherId && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-              Your account does not currently have an active linked teacher
-              profile. Ask your School Admin to check your teacher account
-              link.
-            </div>
-          )}
-
-          {isTeacher && teacherId && (
-            <>
-              {selectedSection === "overview" && (
-                <section className="space-y-5">
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    {[
-                      {
-                        label: "Form Teacher classes",
-                        value: formTeacherAssignments.length,
-                      },
-                      {
-                        label: "Subject assignments",
-                        value: subjectTeacherAssignments.length,
-                      },
-                      { label: "Draft submissions", value: draftCount },
-                      {
-                        label: "Submitted / returned",
-                        value: `${submittedCount} / ${returnedCount}`,
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className="rounded-xl border border-line bg-white p-5 shadow-soft"
-                      >
-                        <p className="text-sm text-slate-500">{item.label}</p>
-                        <p className="mt-2 text-2xl font-semibold text-slate-900">
-                          {item.value}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                    <h2 className="text-lg font-semibold text-slate-900">
-                      My teaching responsibilities
-                    </h2>
-
-                    <p className="mt-1 text-sm text-slate-500">
-                      Your assignments are loaded from the existing teacher
-                      assignment records. No assignments have been changed.
-                    </p>
-
-                    <div className="mt-5 grid gap-5 lg:grid-cols-2">
-                      <div>
-                        <h3 className="font-semibold text-slate-800">
-                          Form Teacher assignments
-                        </h3>
-
-                        {formTeacherAssignments.length === 0 ? (
-                          <p className="mt-3 text-sm text-slate-500">
-                            No Form Teacher assignment found for this session.
-                          </p>
-                        ) : (
-                          <div className="mt-3 space-y-2">
-                            {formTeacherAssignments.map((assignment) => (
-                              <div
-                                key={assignment.id}
-                                className="rounded-lg bg-slate-50 p-3 text-sm"
-                              >
-                                <p className="font-medium text-slate-800">
-                                  {getClassName(assignment.class_id)}
-                                </p>
-                                <p className="mt-1 text-xs text-slate-500">
-                                  {assignment.class_arm_id
-                                    ? getArmName(assignment.class_arm_id)
-                                    : "Class-level assignment"}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div>
-                        <h3 className="font-semibold text-slate-800">
-                          Subject Teacher assignments
-                        </h3>
-
-                        {subjectTeacherAssignments.length === 0 ? (
-                          <p className="mt-3 text-sm text-slate-500">
-                            No subject assignments found for this session.
-                          </p>
-                        ) : (
-                          <div className="mt-3 space-y-2">
-                            {subjectTeacherAssignments.map((assignment) => (
-                              <div
-                                key={assignment.id}
-                                className="rounded-lg bg-slate-50 p-3 text-sm"
-                              >
-                                <p className="font-medium text-slate-800">
-                                  {getClassName(assignment.class_id)}
-                                </p>
-                                <p className="mt-1 text-xs text-slate-500">
-                                  {getArmName(assignment.class_arm_id)}
-                                </p>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
-
-              {selectedSection === "add-scores" && (
-                <section className="space-y-5">
-                  {scoreEntryMessage && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-                      {scoreEntryMessage}
-                    </div>
-                  )}
-
-                  {!params.submission && (
-                    <div className="rounded-xl border border-line bg-white p-5 shadow-soft">
-                      <h2 className="text-lg font-semibold text-slate-900">
-                        Add Scores
-                      </h2>
-                      <p className="mt-2 text-sm text-slate-500">
-                        Open a class result draft from the Submit Results
-                        section to load its students, allocated subjects and
-                        configured assessment components.
-                      </p>
-                      <Link
-                        href={sectionUrl("submit")}
-                        className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
-                      >
-                        Go to Submit Results
-                      </Link>
-                    </div>
-                  )}
-
-                  {scoreEntry && (
-                    <div className="space-y-5">
-                      <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <h2 className="text-xl font-semibold text-slate-900">
-                              Add Scores
-                            </h2>
-                            <p className="mt-1 text-sm text-slate-500">
-                              {getClassName(scoreEntry.submission.class_id)} ·{" "}
-                              {getArmName(scoreEntry.submission.class_arm_id)}
-                            </p>
-                            <p className="mt-1 text-xs text-slate-500">
-                              {selectedSession.name} · {selectedTerm.name}
-                            </p>
-                          </div>
-                          <Status value={scoreEntry.submission.status} />
-                        </div>
-
-                        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-                          <div className="rounded-lg bg-slate-50 p-3">
-                            <p className="text-xs text-slate-500">Students</p>
-                            <p className="mt-1 text-xl font-semibold">
-                              {scoreEntry.students.length}
-                            </p>
-                          </div>
-                          <div className="rounded-lg bg-slate-50 p-3">
-                            <p className="text-xs text-slate-500">Subjects</p>
-                            <p className="mt-1 text-xl font-semibold">
-                              {scoreEntry.subjects.length}
-                            </p>
-                          </div>
-                          <div className="rounded-lg bg-slate-50 p-3">
-                            <p className="text-xs text-slate-500">
-                              Score components
-                            </p>
-                            <p className="mt-1 text-xl font-semibold">
-                              {scoreEntry.components.length}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
-                          Assessment configuration:{" "}
-                          {scoreEntry.configuration?.configuration_name}. Each
-                          score is automatically validated against its
-                          configured maximum and weighting.
-                        </div>
-                      </div>
-
-                      {scoreEntry.subjects.map((subject) => (
-                        <section
-                          key={subject.id}
-                          className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft"
-                        >
-                          <div className="border-b border-line p-5">
-                            <h3 className="font-semibold text-slate-900">
-                              {subject.name}
-                              {subject.code ? ` (${subject.code})` : ""}
-                            </h3>
-                            <p className="mt-1 text-xs text-slate-500">
-                              Enter each configured component for every
-                              student. Saving all required components triggers
-                              automatic result calculation.
-                            </p>
-                          </div>
-
-                          <div className="overflow-x-auto">
-                            <table className="w-full min-w-[900px] text-left text-sm">
-                              <thead className="bg-slate-50 text-xs text-slate-500">
-                                <tr>
-                                  <th className="px-4 py-3">Student</th>
-                                  {scoreEntry.components.map((component) => (
-                                    <th
-                                      key={component.id}
-                                      className="px-4 py-3"
-                                    >
-                                      <div className="font-semibold text-slate-700">
-                                        {component.component_name_snapshot}
-                                      </div>
-                                      <div className="mt-1 font-normal">
-                                        Max: {component.maximum_score} · Weight:{" "}
-                                        {component.weight_percentage}%
-                                      </div>
-                                    </th>
-                                  ))}
-                                  <th className="px-4 py-3">Total</th>
-                                  <th className="px-4 py-3">Grade</th>
-                                </tr>
-                              </thead>
-
-                              <tbody className="divide-y divide-line">
-                                {scoreEntry.students.map((student) => {
-                                  const result = scoreEntry!.results.find(
-                                    (item) =>
-                                      item.student_id === student.id &&
-                                      item.subject_id === subject.id
-                                  );
-
-                                  return (
-                                    <tr key={student.id}>
-                                      <td className="px-4 py-4 align-top">
-                                        <div className="font-medium text-slate-800">
-                                          {student.last_name}{" "}
-                                          {student.first_name}{" "}
-                                          {student.middle_name || ""}
-                                        </div>
-                                        <div className="mt-1 text-xs text-slate-500">
-                                          {student.admission_number}
-                                        </div>
-                                      </td>
-
-                                      {scoreEntry!.components.map(
-                                        (component) => {
-                                          const saved =
-                                            scoreEntry!.assessments.find(
-                                              (item) =>
-                                                item.student_id ===
-                                                  student.id &&
-                                                item.subject_id ===
-                                                  subject.id &&
-                                                item.assessment_type_id ===
-                                                  component.assessment_type_id
-                                            );
-
-                                          return (
-                                            <td
-                                              key={component.id}
-                                              className="px-4 py-4 align-top"
-                                            >
-                                              <form
-                                                action={saveScore}
-                                                className="min-w-[150px] space-y-2"
-                                              >
-                                                <input
-                                                  type="hidden"
-                                                  name="submission_id"
-                                                  value={
-                                                    scoreEntry!.submission.id
-                                                  }
-                                                />
-                                                <input
-                                                  type="hidden"
-                                                  name="student_id"
-                                                  value={student.id}
-                                                />
-                                                <input
-                                                  type="hidden"
-                                                  name="subject_id"
-                                                  value={subject.id}
-                                                />
-                                                <input
-                                                  type="hidden"
-                                                  name="assessment_type_id"
-                                                  value={
-                                                    component.assessment_type_id
-                                                  }
-                                                />
-
-                                                <input
-                                                  type="number"
-                                                  name="score"
-                                                  min="0"
-                                                  max={component.maximum_score}
-                                                  step="0.01"
-                                                  required
-                                                  defaultValue={
-                                                    saved?.score ?? ""
-                                                  }
-                                                  placeholder={`Max ${component.maximum_score}`}
-                                                  className="w-full rounded-lg border border-line px-2.5 py-2 text-sm"
-                                                />
-
-                                                <input
-                                                  type="text"
-                                                  name="remarks"
-                                                  defaultValue={
-                                                    saved?.remarks || ""
-                                                  }
-                                                  placeholder="Optional remark"
-                                                  className="w-full rounded-lg border border-line px-2.5 py-2 text-xs"
-                                                />
-
-                                                <button
-                                                  type="submit"
-                                                  className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white hover:opacity-90"
-                                                >
-                                                  Save score
-                                                </button>
-                                              </form>
-                                            </td>
-                                          );
-                                        }
-                                      )}
-
-                                      <td className="px-4 py-4 font-semibold text-slate-800">
-                                        {result?.calculated_at
-                                          ? Number(result.total_score).toFixed(2)
-                                          : "Pending"}
-                                      </td>
-                                      <td className="px-4 py-4">
-                                        {result?.calculated_at ? (
-                                          <Status value={result.grade} />
-                                        ) : (
-                                          <span className="text-xs text-slate-400">
-                                            Pending
-                                          </span>
-                                        )}
-                                      </td>
-                                    </tr>
-                                  );
-                                })}
-                              </tbody>
-                            </table>
-                          </div>
-                        </section>
-                      ))}
-
-                      <div className="flex flex-wrap gap-3">
-                        <Link
-                          href={sectionUrl(
-                            "submit",
-                            scoreEntry.submission.id
-                          )}
-                          className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-slate-700"
-                        >
-                          Back to Submit Results
-                        </Link>
-                        <Link
-                          href={sectionUrl(
-                            "preview",
-                            scoreEntry.submission.id
-                          )}
-                          className="rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
-                        >
-                          Preview Result
-                        </Link>
-                      </div>
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {selectedSection === "spreadsheet" && (
-                <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                  <h2 className="text-lg font-semibold text-slate-900">
-                    Subjects Spreadsheet
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    The spreadsheet view will provide a consolidated
-                    student-by-subject score-entry layout. Individual
-                    component score entry is available in Add Scores.
-                  </p>
-                </section>
-              )}
-
-              {selectedSection === "ratings" && (
-                <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                  <h2 className="text-lg font-semibold text-slate-900">
-                    Psychomotor &amp; Affective
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Optional student behaviour, participation and skill
-                    assessments.
-                  </p>
-                  <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
-                    These ratings remain optional. Missing ratings will never
-                    prevent score calculation, result preview, submission or
-                    publication.
-                  </div>
-                </section>
-              )}
-
-              {selectedSection === "preview" && (
-                <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                  <h2 className="text-lg font-semibold text-slate-900">
-                    Preview Result
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Calculated results are displayed beside each student in
-                    Add Scores. A full class result preview will be connected
-                    separately.
-                  </p>
-                  {params.submission && (
-                    <Link
-                      href={sectionUrl("add-scores", params.submission)}
-                      className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+              <nav className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+                {teacherSections.map((section) => (
+                  <Link
+                    key={section.id}
+                    href={sectionUrl(section.id)}
+                    aria-current={
+                      selectedSection === section.id ? "page" : undefined
+                    }
+                    className={`flex min-h-[58px] items-center gap-3 rounded-xl border px-3 py-2.5 transition ${
+                      selectedSection === section.id
+                        ? "border-brand bg-brand/5 text-brand"
+                        : "border-transparent text-slate-600 hover:border-line hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                        selectedSection === section.id
+                          ? "bg-brand text-white"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
                     >
-                      View calculated scores
-                    </Link>
-                  )}
-                </section>
-              )}
+                      {section.number}
+                    </span>
 
-              {selectedSection === "submit" && (
-                <section className="space-y-5">
-                  <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-                    <h2 className="text-lg font-semibold text-slate-900">
-                      Submit Results
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Create a draft for each assigned class or class arm.
-                      Submit completed results for School Admin review.
-                    </p>
+                    <span className="text-sm font-semibold leading-5">
+                      {section.label}
+                    </span>
+                  </Link>
+                ))}
+              </nav>
+            </aside>
+          )}
 
-                    {formTeacherAssignments.length === 0 ? (
-                      <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
-                        You need a Form Teacher assignment to create and submit
-                        class results.
+          <main className="min-w-0 space-y-5">
+            {isTeacher && !teacherId && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                Your account does not currently have an active linked teacher
+                profile. Ask your School Admin to check your teacher account
+                link.
+              </div>
+            )}
+
+            {isTeacher && teacherId && (
+              <>
+                {selectedSection === "overview" && (
+                  <section className="space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                      {[
+                        {
+                          label: "Form Teacher classes",
+                          value: formTeacherAssignments.length,
+                        },
+                        {
+                          label: "Subject assignments",
+                          value: subjectTeacherAssignments.length,
+                        },
+                        { label: "Draft submissions", value: draftCount },
+                        {
+                          label: "Submitted / returned",
+                          value: `${submittedCount} / ${returnedCount}`,
+                        },
+                      ].map((item) => (
+                        <div
+                          key={item.label}
+                          className="rounded-xl border border-line bg-white p-5 shadow-soft"
+                        >
+                          <p className="text-sm text-slate-500">{item.label}</p>
+                          <p className="mt-2 text-2xl font-semibold text-slate-900">
+                            {item.value}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                      <h2 className="text-lg font-semibold text-slate-900">
+                        My teaching responsibilities
+                      </h2>
+
+                      <p className="mt-1 text-sm text-slate-500">
+                        Your assignments are loaded from the existing teacher
+                        assignment records. No assignments have been changed.
                       </p>
-                    ) : (
-                      <div className="mt-5 space-y-4">
-                        {formTeacherAssignments.map((assignment) => {
-                          const units = getAssignmentUnits(assignment);
 
-                          return (
-                            <div
-                              key={assignment.id}
-                              className="rounded-xl border border-line p-4"
-                            >
-                              <h3 className="font-semibold text-slate-900">
-                                {getClassName(assignment.class_id)}
-                              </h3>
+                      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                        <div>
+                          <h3 className="font-semibold text-slate-800">
+                            Form Teacher assignments
+                          </h3>
 
-                              <div className="mt-3 space-y-3">
-                                {units.map((arm: Row) => {
-                                  const armId = arm.id || null;
-
-                                  const submission = submissions.find(
-                                    (item) =>
-                                      item.class_id === assignment.class_id &&
-                                      item.class_arm_id === armId
-                                  );
-
-                                  return (
-                                    <div
-                                      key={armId || "no-arm"}
-                                      className="flex flex-col gap-3 rounded-lg bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between"
-                                    >
-                                      <div>
-                                        <p className="text-sm font-medium text-slate-800">
-                                          {arm.name}
-                                        </p>
-                                        <div className="mt-2">
-                                          <Status
-                                            value={
-                                              submission?.status ||
-                                              "Not started"
-                                            }
-                                          />
-                                        </div>
-                                        {submission?.review_comment && (
-                                          <p className="mt-2 text-xs text-amber-700">
-                                            Admin feedback:{" "}
-                                            {submission.review_comment}
-                                          </p>
-                                        )}
-                                      </div>
-
-                                      <div className="flex flex-wrap gap-2">
-                                        {!submission && (
-                                          <form action={createSubmission}>
-                                            <input
-                                              type="hidden"
-                                              name="session_id"
-                                              value={selectedSession.id}
-                                            />
-                                            <input
-                                              type="hidden"
-                                              name="term_id"
-                                              value={selectedTerm.id}
-                                            />
-                                            <input
-                                              type="hidden"
-                                              name="class_id"
-                                              value={assignment.class_id}
-                                            />
-                                            <input
-                                              type="hidden"
-                                              name="class_arm_id"
-                                              value={armId || ""}
-                                            />
-                                            <button
-                                              type="submit"
-                                              className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
-                                            >
-                                              Create draft
-                                            </button>
-                                          </form>
-                                        )}
-
-                                        {(submission?.status === "draft" ||
-                                          submission?.status === "returned") && (
-                                          <Link
-                                            href={sectionUrl(
-                                              "add-scores",
-                                              submission.id
-                                            )}
-                                            className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                                          >
-                                            {submission.status === "returned"
-                                              ? "Correct returned results"
-                                              : "Open score entry"}
-                                          </Link>
-                                        )}
-
-                                        {(submission?.status === "draft" ||
-                                          submission?.status === "returned") && (
-                                          <form action={submitResults}>
-                                            <input
-                                              type="hidden"
-                                              name="submission_id"
-                                              value={submission.id}
-                                            />
-                                            <button
-                                              type="submit"
-                                              className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
-                                            >
-                                              Submit for review
-                                            </button>
-                                          </form>
-                                        )}
-
-                                        {submission?.status === "submitted" && (
-                                          <span className="rounded-lg bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700">
-                                            Awaiting Admin review
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
+                          {formTeacherAssignments.length === 0 ? (
+                            <p className="mt-3 text-sm text-slate-500">
+                              No Form Teacher assignment found for this session.
+                            </p>
+                          ) : (
+                            <div className="mt-3 space-y-2">
+                              {formTeacherAssignments.map((assignment) => (
+                                <div
+                                  key={assignment.id}
+                                  className="rounded-lg bg-slate-50 p-3 text-sm"
+                                >
+                                  <p className="font-medium text-slate-800">
+                                    {getClassName(assignment.class_id)}
+                                  </p>
+                                  <p className="mt-1 text-xs text-slate-500">
+                                    {assignment.class_arm_id
+                                      ? getArmName(assignment.class_arm_id)
+                                      : "Class-level assignment"}
+                                  </p>
+                                </div>
+                              ))}
                             </div>
-                          );
-                        })}
+                          )}
+                        </div>
+
+                        <div>
+                          <h3 className="font-semibold text-slate-800">
+                            Subject Teacher assignments
+                          </h3>
+
+                          {subjectTeacherAssignments.length === 0 ? (
+                            <p className="mt-3 text-sm text-slate-500">
+                              No subject assignments found for this session.
+                            </p>
+                          ) : (
+                            <div className="mt-3 space-y-2">
+                              {subjectTeacherAssignments.map((assignment) => (
+                                <div
+                                  key={assignment.id}
+                                  className="rounded-lg bg-slate-50 p-3 text-sm"
+                                >
+                                  <p className="font-medium text-slate-800">
+                                    {getClassName(assignment.class_id)}
+                                  </p>
+                                  <p className="mt-1 text-xs text-slate-500">
+                                    {getArmName(assignment.class_arm_id)}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+                )}
+
+                {selectedSection === "add-scores" && (
+                  <section className="space-y-5">
+                    {scoreEntryMessage && (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                        {scoreEntryMessage}
                       </div>
                     )}
-                  </div>
-                </section>
-              )}
-            </>
-          )}
 
-          {canOversee && (
-            <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-              <h2 className="text-lg font-semibold text-slate-900">
-                Results administration
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                The School Admin review, return-for-correction and publication
-                workspace will be connected separately to the new term-based
-                result records.
-              </p>
-            </section>
-          )}
+                    {!params.submission && (
+                      <div className="rounded-xl border border-line bg-white p-5 shadow-soft">
+                        <h2 className="text-lg font-semibold text-slate-900">
+                          Add Scores
+                        </h2>
+                        <p className="mt-2 text-sm text-slate-500">
+                          Open a class result draft from the Submit Results
+                          section to load its students, allocated subjects and
+                          configured assessment components.
+                        </p>
+                        <Link
+                          href={sectionUrl("submit")}
+                          className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                        >
+                          Go to Submit Results
+                        </Link>
+                      </div>
+                    )}
 
-          {(isStudent || isParent) && (
-            <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
-              <h2 className="text-lg font-semibold text-slate-900">
-                Published results
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Published results will be available when the student's
-                academic-session payment entitlement has been verified.
-              </p>
-            </section>
-          )}
-        </>
+                    {scoreEntry && (
+                      <div className="space-y-5">
+                        <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <h2 className="text-xl font-semibold text-slate-900">
+                                Add Scores
+                              </h2>
+                              <p className="mt-1 text-sm text-slate-500">
+                                {getClassName(scoreEntry.submission.class_id)} ·{" "}
+                                {getArmName(scoreEntry.submission.class_arm_id)}
+                              </p>
+                              <p className="mt-1 text-xs text-slate-500">
+                                {selectedSession.name} · {selectedTerm.name}
+                              </p>
+                            </div>
+                            <Status value={scoreEntry.submission.status} />
+                          </div>
+
+                          <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                            <div className="rounded-lg bg-slate-50 p-3">
+                              <p className="text-xs text-slate-500">Students</p>
+                              <p className="mt-1 text-xl font-semibold">
+                                {scoreEntry.students.length}
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 p-3">
+                              <p className="text-xs text-slate-500">Subjects</p>
+                              <p className="mt-1 text-xl font-semibold">
+                                {scoreEntry.subjects.length}
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-slate-50 p-3">
+                              <p className="text-xs text-slate-500">
+                                Score components
+                              </p>
+                              <p className="mt-1 text-xl font-semibold">
+                                {scoreEntry.components.length}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
+                            Assessment configuration:{" "}
+                            {scoreEntry.configuration?.configuration_name}. Each
+                            score is automatically validated against its
+                            configured maximum and weighting.
+                          </div>
+                        </div>
+
+                        {scoreEntry.subjects.map((subject) => (
+                          <section
+                            key={subject.id}
+                            className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft"
+                          >
+                            <div className="border-b border-line p-5">
+                              <h3 className="font-semibold text-slate-900">
+                                {subject.name}
+                                {subject.code ? ` (${subject.code})` : ""}
+                              </h3>
+                              <p className="mt-1 text-xs text-slate-500">
+                                Enter each configured component for every
+                                student. Saving all required components triggers
+                                automatic result calculation.
+                              </p>
+                            </div>
+
+                            <div className="overflow-x-auto">
+                              <table className="w-full min-w-[900px] text-left text-sm">
+                                <thead className="bg-slate-50 text-xs text-slate-500">
+                                  <tr>
+                                    <th className="px-4 py-3">Student</th>
+                                    {scoreEntry.components.map((component) => (
+                                      <th
+                                        key={component.id}
+                                        className="px-4 py-3"
+                                      >
+                                        <div className="font-semibold text-slate-700">
+                                          {component.component_name_snapshot}
+                                        </div>
+                                        <div className="mt-1 font-normal">
+                                          Max: {component.maximum_score} · Weight:{" "}
+                                          {component.weight_percentage}%
+                                        </div>
+                                      </th>
+                                    ))}
+                                    <th className="px-4 py-3">Total</th>
+                                    <th className="px-4 py-3">Grade</th>
+                                  </tr>
+                                </thead>
+
+                                <tbody className="divide-y divide-line">
+                                  {scoreEntry.students.map((student) => {
+                                    const result = scoreEntry!.results.find(
+                                      (item) =>
+                                        item.student_id === student.id &&
+                                        item.subject_id === subject.id
+                                    );
+
+                                    return (
+                                      <tr key={student.id}>
+                                        <td className="px-4 py-4 align-top">
+                                          <div className="font-medium text-slate-800">
+                                            {student.last_name}{" "}
+                                            {student.first_name}{" "}
+                                            {student.middle_name || ""}
+                                          </div>
+                                          <div className="mt-1 text-xs text-slate-500">
+                                            {student.admission_number}
+                                          </div>
+                                        </td>
+
+                                        {scoreEntry!.components.map(
+                                          (component) => {
+                                            const saved =
+                                              scoreEntry!.assessments.find(
+                                                (item) =>
+                                                  item.student_id ===
+                                                    student.id &&
+                                                  item.subject_id ===
+                                                    subject.id &&
+                                                  item.assessment_type_id ===
+                                                    component.assessment_type_id
+                                              );
+
+                                            return (
+                                              <td
+                                                key={component.id}
+                                                className="px-4 py-4 align-top"
+                                              >
+                                                <form
+                                                  action={saveScore}
+                                                  className="min-w-[150px] space-y-2"
+                                                >
+                                                  <input
+                                                    type="hidden"
+                                                    name="submission_id"
+                                                    value={
+                                                      scoreEntry!.submission.id
+                                                    }
+                                                  />
+                                                  <input
+                                                    type="hidden"
+                                                    name="student_id"
+                                                    value={student.id}
+                                                  />
+                                                  <input
+                                                    type="hidden"
+                                                    name="subject_id"
+                                                    value={subject.id}
+                                                  />
+                                                  <input
+                                                    type="hidden"
+                                                    name="assessment_type_id"
+                                                    value={
+                                                      component.assessment_type_id
+                                                    }
+                                                  />
+
+                                                  <input
+                                                    type="number"
+                                                    name="score"
+                                                    min="0"
+                                                    max={component.maximum_score}
+                                                    step="0.01"
+                                                    required
+                                                    defaultValue={
+                                                      saved?.score ?? ""
+                                                    }
+                                                    placeholder={`Max ${component.maximum_score}`}
+                                                    className="w-full rounded-lg border border-line px-2.5 py-2 text-sm"
+                                                  />
+
+                                                  <input
+                                                    type="text"
+                                                    name="remarks"
+                                                    defaultValue={
+                                                      saved?.remarks || ""
+                                                    }
+                                                    placeholder="Optional remark"
+                                                    className="w-full rounded-lg border border-line px-2.5 py-2 text-xs"
+                                                  />
+
+                                                  <button
+                                                    type="submit"
+                                                    className="w-full rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white hover:opacity-90"
+                                                  >
+                                                    Save score
+                                                  </button>
+                                                </form>
+                                              </td>
+                                            );
+                                          }
+                                        )}
+
+                                        <td className="px-4 py-4 font-semibold text-slate-800">
+                                          {result?.calculated_at
+                                            ? Number(result.total_score).toFixed(2)
+                                            : "Pending"}
+                                        </td>
+                                        <td className="px-4 py-4">
+                                          {result?.calculated_at ? (
+                                            <Status value={result.grade} />
+                                          ) : (
+                                            <span className="text-xs text-slate-400">
+                                              Pending
+                                            </span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </section>
+                        ))}
+
+                        <div className="flex flex-wrap gap-3">
+                          <Link
+                            href={sectionUrl(
+                              "submit",
+                              scoreEntry.submission.id
+                            )}
+                            className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-slate-700"
+                          >
+                            Back to Submit Results
+                          </Link>
+                          <Link
+                            href={sectionUrl(
+                              "preview",
+                              scoreEntry.submission.id
+                            )}
+                            className="rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                          >
+                            Preview Result
+                          </Link>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {selectedSection === "spreadsheet" && (
+                  <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                    <h2 className="text-lg font-semibold text-slate-900">
+                      Subjects Spreadsheet
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      The spreadsheet view will provide a consolidated
+                      student-by-subject score-entry layout. Individual
+                      component score entry is available in Add Scores.
+                    </p>
+                  </section>
+                )}
+
+                {selectedSection === "ratings" && (
+                  <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                    <h2 className="text-lg font-semibold text-slate-900">
+                      Psychomotor &amp; Affective
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Optional student behaviour, participation and skill
+                      assessments.
+                    </p>
+                    <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800">
+                      These ratings remain optional. Missing ratings will never
+                      prevent score calculation, result preview, submission or
+                      publication.
+                    </div>
+                  </section>
+                )}
+
+                {selectedSection === "preview" && (
+                  <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                    <h2 className="text-lg font-semibold text-slate-900">
+                      Preview Result
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Calculated results are displayed beside each student in
+                      Add Scores. A full class result preview will be connected
+                      separately.
+                    </p>
+                    {params.submission && (
+                      <Link
+                        href={sectionUrl("add-scores", params.submission)}
+                        className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
+                      >
+                        View calculated scores
+                      </Link>
+                    )}
+                  </section>
+                )}
+
+                {selectedSection === "submit" && (
+                  <section className="space-y-5">
+                    <div className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                      <h2 className="text-lg font-semibold text-slate-900">
+                        Submit Results
+                      </h2>
+                      <p className="mt-1 text-sm text-slate-500">
+                        Create a draft for each assigned class or class arm.
+                        Submit completed results for School Admin review.
+                      </p>
+
+                      {formTeacherAssignments.length === 0 ? (
+                        <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+                          You need a Form Teacher assignment to create and submit
+                          class results.
+                        </p>
+                      ) : (
+                        <div className="mt-5 space-y-4">
+                          {formTeacherAssignments.map((assignment) => {
+                            const units = getAssignmentUnits(assignment);
+
+                            return (
+                              <div
+                                key={assignment.id}
+                                className="rounded-xl border border-line p-4"
+                              >
+                                <h3 className="font-semibold text-slate-900">
+                                  {getClassName(assignment.class_id)}
+                                </h3>
+
+                                <div className="mt-3 space-y-3">
+                                  {units.map((arm: Row) => {
+                                    const armId = arm.id || null;
+
+                                    const submission = submissions.find(
+                                      (item) =>
+                                        item.class_id === assignment.class_id &&
+                                        item.class_arm_id === armId
+                                    );
+
+                                    return (
+                                      <div
+                                        key={armId || "no-arm"}
+                                        className="flex flex-col gap-3 rounded-lg bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between"
+                                      >
+                                        <div>
+                                          <p className="text-sm font-medium text-slate-800">
+                                            {arm.name}
+                                          </p>
+                                          <div className="mt-2">
+                                            <Status
+                                              value={
+                                                submission?.status ||
+                                                "Not started"
+                                              }
+                                            />
+                                          </div>
+                                          {submission?.review_comment && (
+                                            <p className="mt-2 text-xs text-amber-700">
+                                              Admin feedback:{" "}
+                                              {submission.review_comment}
+                                            </p>
+                                          )}
+                                        </div>
+
+                                        <div className="flex flex-wrap gap-2">
+                                          {!submission && (
+                                            <form action={createSubmission}>
+                                              <input
+                                                type="hidden"
+                                                name="session_id"
+                                                value={selectedSession.id}
+                                              />
+                                              <input
+                                                type="hidden"
+                                                name="term_id"
+                                                value={selectedTerm.id}
+                                              />
+                                              <input
+                                                type="hidden"
+                                                name="class_id"
+                                                value={assignment.class_id}
+                                              />
+                                              <input
+                                                type="hidden"
+                                                name="class_arm_id"
+                                                value={armId || ""}
+                                              />
+                                              <button
+                                                type="submit"
+                                                className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
+                                              >
+                                                Create draft
+                                              </button>
+                                            </form>
+                                          )}
+
+                                          {(submission?.status === "draft" ||
+                                            submission?.status === "returned") && (
+                                            <Link
+                                              href={sectionUrl(
+                                                "add-scores",
+                                                submission.id
+                                              )}
+                                              className="rounded-lg border border-line bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                            >
+                                              {submission.status === "returned"
+                                                ? "Correct returned results"
+                                                : "Open score entry"}
+                                            </Link>
+                                          )}
+
+                                          {(submission?.status === "draft" ||
+                                            submission?.status === "returned") && (
+                                            <form action={submitResults}>
+                                              <input
+                                                type="hidden"
+                                                name="submission_id"
+                                                value={submission.id}
+                                              />
+                                              <button
+                                                type="submit"
+                                                className="rounded-lg bg-brand px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
+                                              >
+                                                Submit for review
+                                              </button>
+                                            </form>
+                                          )}
+
+                                          {submission?.status === "submitted" && (
+                                            <span className="rounded-lg bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-700">
+                                              Awaiting Admin review
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+
+            {canOversee && (
+              <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Results administration
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  The School Admin review, return-for-correction and publication
+                  workspace will be connected separately to the new term-based
+                  result records.
+                </p>
+              </section>
+            )}
+
+            {(isStudent || isParent) && (
+              <section className="rounded-2xl border border-line bg-white p-5 shadow-soft">
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Published results
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Published results will be available when the student's
+                  academic-session payment entitlement has been verified.
+                </p>
+              </section>
+            )}
+          </main>
+        </div>
       )}
     </div>
   );
