@@ -10,6 +10,7 @@ type SearchParams = Promise<{
   term?: string;
   section?: string;
   submission?: string;
+  subject?: string;
 }>;
 
 type Row = Record<string, any>;
@@ -211,7 +212,6 @@ export default async function ResultsPage({
     return arms.find((arm) => arm.id === armId)?.name || "Unknown arm";
   };
 
-  // Updated: resolve Form Teacher assignment to the correct class arms.
   function getAssignmentUnits(assignment: Row) {
     if (assignment.class_arm_id) {
       const assignedArm = arms.find(
@@ -357,7 +357,6 @@ export default async function ResultsPage({
     revalidatePath("/dashboard/results");
   }
 
-  // Load the selected class result draft and its score-entry data.
   let scoreEntry: {
     submission: Row;
     students: Row[];
@@ -564,6 +563,13 @@ export default async function ResultsPage({
       }
     }
   }
+
+  const selectedSubject =
+    scoreEntry?.subjects.find(
+      (subject) => subject.id === params.subject
+    ) ||
+    scoreEntry?.subjects[0] ||
+    null;
 
   const draftCount = submissions.filter(
     (item) => item.status === "draft"
@@ -930,28 +936,85 @@ export default async function ResultsPage({
                           </div>
                         </div>
 
-                        {scoreEntry.subjects.map((subject) => (
-                          <section
-                            key={subject.id}
-                            className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft"
-                          >
+                        <div className="rounded-xl border border-line bg-white p-4 shadow-soft">
+                          <form method="GET" className="space-y-3">
+                            <input
+                              type="hidden"
+                              name="session"
+                              value={selectedSession.id}
+                            />
+                            <input
+                              type="hidden"
+                              name="term"
+                              value={selectedTerm.id}
+                            />
+                            <input
+                              type="hidden"
+                              name="section"
+                              value="add-scores"
+                            />
+                            <input
+                              type="hidden"
+                              name="submission"
+                              value={scoreEntry.submission.id}
+                            />
+
+                            <label className="block">
+                              <span className="mb-2 block text-sm font-semibold text-slate-700">
+                                Select subject
+                              </span>
+
+                              <select
+                                name="subject"
+                                defaultValue={selectedSubject?.id || ""}
+                                className="w-full rounded-lg border border-line bg-white px-3 py-3 text-sm"
+                                onChange={(event) => {
+                                  event.currentTarget.form?.requestSubmit();
+                                }}
+                              >
+                                {scoreEntry.subjects.map((subject) => (
+                                  <option
+                                    key={subject.id}
+                                    value={subject.id}
+                                  >
+                                    {subject.name}
+                                    {subject.code
+                                      ? ` (${subject.code})`
+                                      : ""}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          </form>
+                        </div>
+
+                        {selectedSubject && (
+                          <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-soft">
                             <div className="border-b border-line p-5">
                               <h3 className="font-semibold text-slate-900">
-                                {subject.name}
-                                {subject.code ? ` (${subject.code})` : ""}
+                                {selectedSubject.name}
+                                {selectedSubject.code
+                                  ? ` (${selectedSubject.code})`
+                                  : ""}
                               </h3>
+
                               <p className="mt-1 text-xs text-slate-500">
-                                Enter each configured component for every
-                                student. Saving all required components triggers
-                                automatic result calculation.
+                                Enter the assessment scores for each student.
+                                Scores are validated against the active
+                                assessment configuration.
                               </p>
                             </div>
 
                             <div className="overflow-x-auto">
-                              <table className="w-full min-w-[900px] text-left text-sm">
+                              <table className="w-full min-w-[1000px] text-left text-sm">
                                 <thead className="bg-slate-50 text-xs text-slate-500">
                                   <tr>
-                                    <th className="px-4 py-3">Student</th>
+                                    <th className="px-4 py-3">SN</th>
+                                    <th className="px-4 py-3">
+                                      Student Name
+                                    </th>
+                                    <th className="px-4 py-3">Portal ID</th>
+
                                     {scoreEntry.components.map((component) => (
                                       <th
                                         key={component.id}
@@ -961,38 +1024,34 @@ export default async function ResultsPage({
                                           {component.component_name_snapshot}
                                         </div>
                                         <div className="mt-1 font-normal">
-                                          Max: {component.maximum_score} · Weight:{" "}
-                                          {component.weight_percentage}%
+                                          Max: {component.maximum_score}
                                         </div>
                                       </th>
                                     ))}
-                                    <th className="px-4 py-3">Total</th>
-                                    <th className="px-4 py-3">Grade</th>
                                   </tr>
                                 </thead>
 
                                 <tbody className="divide-y divide-line">
-                                  {scoreEntry.students.map((student) => {
-                                    const result = scoreEntry!.results.find(
-                                      (item) =>
-                                        item.student_id === student.id &&
-                                        item.subject_id === subject.id
-                                    );
-
-                                    return (
+                                  {scoreEntry.students.map(
+                                    (student, index) => (
                                       <tr key={student.id}>
-                                        <td className="px-4 py-4 align-top">
+                                        <td className="px-4 py-4 font-medium text-slate-500">
+                                          {index + 1}
+                                        </td>
+
+                                        <td className="px-4 py-4">
                                           <div className="font-medium text-slate-800">
                                             {student.last_name}{" "}
                                             {student.first_name}{" "}
                                             {student.middle_name || ""}
                                           </div>
-                                          <div className="mt-1 text-xs text-slate-500">
-                                            {student.admission_number}
-                                          </div>
                                         </td>
 
-                                        {scoreEntry!.components.map(
+                                        <td className="px-4 py-4 text-xs font-medium text-slate-600">
+                                          {student.admission_number || "—"}
+                                        </td>
+
+                                        {scoreEntry.components.map(
                                           (component) => {
                                             const saved =
                                               scoreEntry!.assessments.find(
@@ -1000,7 +1059,7 @@ export default async function ResultsPage({
                                                   item.student_id ===
                                                     student.id &&
                                                   item.subject_id ===
-                                                    subject.id &&
+                                                    selectedSubject.id &&
                                                   item.assessment_type_id ===
                                                     component.assessment_type_id
                                               );
@@ -1021,16 +1080,19 @@ export default async function ResultsPage({
                                                       scoreEntry!.submission.id
                                                     }
                                                   />
+
                                                   <input
                                                     type="hidden"
                                                     name="student_id"
                                                     value={student.id}
                                                   />
+
                                                   <input
                                                     type="hidden"
                                                     name="subject_id"
-                                                    value={subject.id}
+                                                    value={selectedSubject.id}
                                                   />
+
                                                   <input
                                                     type="hidden"
                                                     name="assessment_type_id"
@@ -1074,29 +1136,14 @@ export default async function ResultsPage({
                                             );
                                           }
                                         )}
-
-                                        <td className="px-4 py-4 font-semibold text-slate-800">
-                                          {result?.calculated_at
-                                            ? Number(result.total_score).toFixed(2)
-                                            : "Pending"}
-                                        </td>
-                                        <td className="px-4 py-4">
-                                          {result?.calculated_at ? (
-                                            <Status value={result.grade} />
-                                          ) : (
-                                            <span className="text-xs text-slate-400">
-                                              Pending
-                                            </span>
-                                          )}
-                                        </td>
                                       </tr>
-                                    );
-                                  })}
+                                    )
+                                  )}
                                 </tbody>
                               </table>
                             </div>
                           </section>
-                        ))}
+                        )}
 
                         <div className="flex flex-wrap gap-3">
                           <Link
@@ -1159,16 +1206,15 @@ export default async function ResultsPage({
                       Preview Result
                     </h2>
                     <p className="mt-1 text-sm text-slate-500">
-                      Calculated results are displayed beside each student in
-                      Add Scores. A full class result preview will be connected
-                      separately.
+                      A full class result preview, including calculated totals,
+                      grades and positions, will be connected separately.
                     </p>
                     {params.submission && (
                       <Link
                         href={sectionUrl("add-scores", params.submission)}
                         className="mt-4 inline-flex rounded-lg bg-brand px-4 py-2.5 text-sm font-semibold text-white"
                       >
-                        View calculated scores
+                        Return to Add Scores
                       </Link>
                     )}
                   </section>
