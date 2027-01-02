@@ -21,7 +21,10 @@ export default async function DashboardLayout({
       </div>
 
       <div className="lg:pl-72">
-        <Topbar email={context.email || "EduCore360 user"} />
+        <Topbar
+          name={context.fullName}
+          email={context.email || "EduCore360 user"}
+        />
 
         <main className="mx-auto max-w-[1600px] p-5 md:p-8">
           {children}
